@@ -1,28 +1,57 @@
 # STEPsculpt
 
-A standalone editor for finishing **STEP CAD solids**, not triangle meshes.
-Download [stepsculpt.html](dist/stepsculpt.html) and open it in a recent WebGL 2
-browser. The bundled engine runs offline. Use the demo or open/drop a .step
-or .stp solid, select CAD edges in the view or list, enter a distance/radius
-in millimeters, and apply a chamfer or fillet. Undo and redo are supported.
-**Export STEP** writes the edited B-rep. The display mesh is never exported.
+An offline finishing editor for **STEP CAD solids**. Download
+[stepsculpt.html](dist/stepsculpt.html) with GitHub's **Download raw file**
+button, then open it in a current WebGL 2 browser. No server or installation.
 
-This edition reads plain STEP Part 21 up to 32 MiB. Surface-only and wire-only
-files are not editable. Multi-body files are imported as whole geometry; scene
-hierarchy, product metadata, source colors and parametric history are not
-preserved. For a chamfer with rounded shoulders, chamfer first, then fillet
-the new shoulder edges. Vertex-mesh operations remain in EdgeCraft.
+## Work with a part
 
-## Build
+1. Open or drop a `.step`/`.stp` file, or load **Test plate** to try the
+   angled rim and circular hole.
+2. Pick CAD **Edges** or **Vertices** in the view or the list. Click replaces
+   the selection; Ctrl/Cmd+click adds; Shift+click removes; Alt+click traces
+   a chain. **Extend chain** also works from list selections. Set the
+   minimum crease, maximum turn, edge count, reach, branch handling and
+   one-way/two-way tracing as needed. X-ray can pick through the solid.
+3. Choose a finish and enter millimeters. **Preview** shows the actual
+   resulting solid and volume change without committing or changing the STEP
+   export. **Apply** commits a single undoable operation.
+4. **Export STEP** writes the edited boundary representation (B-rep).
+   For printing, the separate **Export preview mesh (STL)** choice writes a
+   tessellated binary or ASCII copy. Display detail sets STL tessellation;
+   it does not change exported STEP geometry.
 
-Run npm ci and npm run build with Node.js 24. The result is
-dist/stepsculpt.html. See [third-party licenses](THIRD-PARTY.md).
+| Finish | Edges | Vertices |
+| --- | --- | --- |
+| Chamfer | Symmetric bevel or angle bevel with reference face A/B | Flat cutoff across a three-edge straight corner |
+| Fillet | Native rolling-ball radius | Rounds the selected corner's incident edges together |
+| Flatillet | Not offered | Flat corner cut with a rounded rim |
+| Chamfillet | Bevel with rounds on its new shoulders, with independent bevel and radius | Chamfillet on the selected corner's incident edges |
 
-## Verification
+Vertex finishes are CAD operations, not EdgeCraft's literal mesh profiles.
+For angled bevels, preview because the reference face depends on the contour.
+Use **Fit**, solid/edge display, X-ray, theme, and adjustable picking to inspect
+small features. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo/redo, O opens, F frames.
+**Save app** downloads a clean offline copy without the current part.
 
-The offline Chromium smoke test imports a 10 mm STEP cube, chamfers and fillets
-its native edges, verifies undo and redo, re-imports the exported fillet as an
-analytic cylindrical face, and checks invalid file/edit recovery and drag and drop.
-Run node tests/browser.cjs with the paths to playwright-core, a 10 mm STEP cube
-and Chromium. The OCCT Import JS 0.0.23 test package has a suitable fixture in
-test/testfiles/cube-10x10mm/Cube 10x10.stp.
+### Limits
+
+Plain STEP Part 21 files up to 32 MiB. STEP is the only input; use EdgeCraft
+when the input is STL or needs mesh welding/repair. Standalone STEP surfaces
+and wires are not editable. Product hierarchy, colors, source metadata and
+parametric history are not preserved. Complex trims, concave vertex cuts,
+and tight blends can fail: an unsuccessful operation does not alter the
+committed solid. Mesh segment count is replaced with CAD display detail;
+curved STEP surfaces remain analytic where the kernel generates them.
+
+## Build and test
+
+Run `npm ci && npm run build` with Node.js 24. Output: `dist/stepsculpt.html`.
+See [third-party notices](THIRD-PARTY.md).
+
+- `node tests/kernel.mjs` checks native geometry, chain tracing, angled
+  hole chamfer, corner cutoff, and Flatillet.
+- `node tests/browser.cjs <playwright-core directory> <10 mm cube.step> <Chromium executable>`
+  exercises the offline app, STEP reimports, selection, preview, history,
+  failed-edit recovery and exports. A matching cube is in the
+  occt-import-js test package at `test/testfiles/cube-fcstd/cube.step`.

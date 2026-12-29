@@ -46,7 +46,61 @@ const {chromium}=require(path.resolve(dep));
       document.querySelector("#view").dispatchEvent(new DragEvent("drop",{dataTransfer:t,bubbles:true,cancelable:true}));
     },[...bytes]);
     await wait("STEP solid ready");assert.equal(await metric(),stock);
+    await qs("#chamfillet").click();await qs("#size").fill("0.5");await qs("#radius").fill("0.2");
+    await qs("#edge-list").selectOption("1");
+    await qs("#preview").click();await wait("Preview only");assert.equal(await metric(),stock);assert(await qs("#undo").isDisabled());
+    await qs("#preview").click();await wait("Preview dismissed");
+    await qs("#apply").click();await wait("Chamfillet applied");
+    const blend=await metric();assert.notEqual(blend,stock);assert.notEqual(blend,cut);assert.notEqual(blend,rounded);
+    const result=await save();assert.match(result.text,/CYLINDRICAL_SURFACE/);
+    assert.equal((result.text.match(/CYLINDRICAL_SURFACE/g)||[]).length,2,"both bevel shoulders are analytic fillets");
+    await qs("#file").setInputFiles({name:"blend.stp",mimeType:"application/step",buffer:result.buffer});
+    await wait("STEP solid ready");assert.equal(await metric(),blend);
+    await qs("#demo").click();await wait("Demo solid ready");const demo=await metric();
+    await qs("#chamfer").click();await qs("#edge-list").selectOption("1");
+    await qs("#extend").click();await wait("Selection extended to 1");
+    // Project the midpoint of a front top demo edge with the initial fitted camera.
+    const hit=await qs("#view canvas").evaluate(canvas=>{
+      const r=canvas.getBoundingClientRect(),p=[15,0,15],c=[15,11,7.5];
+      const n=v=>{const m=Math.hypot(...v);return v.map(x=>x/m);};
+      const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+      const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+      const back=n([1,-1.4,1]),right=n(cross([0,0,1],back)),up=cross(back,right);
+      const d=p.map((x,i)=>x-c[i]),z=Math.hypot(...c)*3.4-dot(d,back),f=1/Math.tan(21*Math.PI/180);
+      return [r.x+r.width/2+f*dot(d,right)*r.height/(2*z),r.y+r.height/2-f*dot(d,up)*r.height/(2*z)];
+    });
+    await qs("#clear").click();await qs("#xray").click(); const canvas=qs("#view canvas"), bounds=await canvas.boundingBox(); await canvas.click({force:true,position:{x:hit[0]-bounds.x,y:hit[1]-bounds.y},modifiers:["Alt"]});
+    await wait("Selected 1 connected CAD edge");assert.equal(await qs("#count").textContent(),"1 selected");
+    await qs("#select-vertex").click();assert.equal(await qs("#edge-list option").count(),8);
+    await qs("#edge-list").selectOption("1");await qs("#size").fill("2");
+    await qs("#flatillet").click();await qs("#radius").fill("0.15");await qs("#apply").click();await wait("Flatillet applied");
+    assert.notEqual(await metric(),demo);
+    await qs("#frame").click();await page.keyboard.press("Control+z");await wait("Previous solid restored");assert.equal(await metric(),demo);
+    await qs("#frame").click();await page.keyboard.press("Control+Shift+z");await wait("Edit restored");
+    await qs("#theme").click();assert.equal(await qs("body").getAttribute("data-theme"),"light");
+    assert.equal(await qs("#xray").getAttribute("aria-pressed"),"true");
+    await qs("details").last().locator("summary").click();
+    await qs("#detail").selectOption(".01");await wait("Display detail updated");
+    await qs("#stl-encoding").selectOption("ascii");
+    const [stl]=await Promise.all([page.waitForEvent("download"),qs("#stl").click()]);
+    assert.match((await fs.readFile(await stl.path(),"utf8")),/facet normal/);
+    const [app]=await Promise.all([page.waitForEvent("download"),qs("#save-app").click()]);
+    // Verify an app saved from the running application starts offline too.
+    const saved=path.join(await fs.mkdtemp(path.join(require("node:os").tmpdir(),"stepsculpt-app-")),"stepsculpt.html");
+    await app.saveAs(saved);await page.goto(pathToFileURL(saved).href);
+    await qs("#demo").click();await wait("Demo solid ready");
+    await qs("#sample").click();await wait("Test plate ready");
+    await qs("details").first().locator("summary").click();
+    await qs("#limit").fill("3");await qs("#turn").fill("42");
+    let chained=false;
+    for(const {value} of await qs("#edge-list option").evaluateAll(list=>list.map(o=>({value:o.value})))){
+      await qs("#edge-list").selectOption(value);
+      await qs("#extend").click();
+      if(await qs("#count").textContent()==="3 selected"){chained=true;break;}
+    }
+    assert.ok(chained,"test plate exposes a three-edge CAD chain through the UI");
+    await page.screenshot({path:require("node:path").resolve("latest-proof.png")});
     assert.deepEqual(network,[]);assert.deepEqual(errors,[]);
-    console.log("PASS: offline Chrome, STEP chooser/drop, true chamfer and fillet, reversible history, analytic STEP re-import, invalid input and invalid edit recovery.");
+    console.log("PASS: offline Chrome; CAD picking and chain; chamfer, fillet, chamfillet and Flatillet; preview and history; analytic STEP re-import; bad input rollback; CAD remeshing; STL and Save App.");
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

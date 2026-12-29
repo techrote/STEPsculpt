@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import * as T from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
+import {STLExporter} from "three/addons/exporters/STLExporter.js";
+import {traceChain,traceVertexChain} from "./chains.js";
 const $=id=>document.getElementById(id), view=$("view");
+const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
+const modes=["chamfer","fillet","chamfillet","flatillet"];
 const state={model:null,chosen:new Set(),mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
 let renderer;
@@ -16,8 +20,11 @@ const solid=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:
 const outline=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#162129"}));
 const selected=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#ffca76",depthTest:false}));
 const hover=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#85ffec",depthTest:false}));
+const marker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#b8e2ff",size:6,sizeAttenuation:false}));
+const pickedMarker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#ffca76",size:10,sizeAttenuation:false,depthTest:false}));
+pickedMarker.renderOrder=5;
 outline.renderOrder=1;selected.renderOrder=3;hover.renderOrder=4;
-scene.add(solid,outline,selected,hover);
+scene.add(solid,outline,selected,hover,marker,pickedMarker);
 new ResizeObserver(()=>{
   renderer.setSize(view.clientWidth,view.clientHeight,false);cam.aspect=view.clientWidth/Math.max(1,view.clientHeight);cam.updateProjectionMatrix();
 }).observe(view);
@@ -36,9 +43,10 @@ function fit(){
 }
 function ui(){
   const m=state.model,b=state.busy,n=state.chosen.size;
-  for(const k of ["open","demo"])$(k).disabled=b;
-  for(const k of ["save","frame","all","edge-list"])$(k).disabled=b||!m;
-  for(const k of ["clear","apply"])$(k).disabled=b||!n;
+  for(const k of ["open","demo","sample"])$(k).disabled=b;
+  for(const k of ["save","frame","all","edge-list","stl","detail"])$(k).disabled=b||!m;
+  for(const k of ["clear","apply","preview","extend"])$(k).disabled=b||!n;
+  $("preview").textContent=state.preview?"Cancel preview":"Preview";
   $("undo").disabled=b||!m?.undo;$("redo").disabled=b||!m?.redo;
   $("count").textContent=n+" selected";
   for(const o of $("edge-list").options)o.selected=state.chosen.has(+o.value);
@@ -50,24 +58,53 @@ function linePoints(keys){
   }
   return Float32Array.from(r);
 }
-function refresh(){geometry(selected,linePoints(state.chosen));ui();}
-function display(m,reframe=false){
-  state.model=m;state.chosen.clear();
+function drawModel(m){
   geometry(solid,m.positions);solid.geometry.setIndex(new T.BufferAttribute(m.triangles,1));
+  solid.material.flatShading=!$("smooth").checked;solid.material.needsUpdate=true;
   if(m.normals.length===m.positions.length)solid.geometry.setAttribute("normal",new T.BufferAttribute(m.normals,3));
   else solid.geometry.computeVertexNormals();
   geometry(outline,m.lines);geometry(hover,new Float32Array());hover.userData.key=null;
-  $("edge-list").replaceChildren(...m.edges.map(g=>new Option("Edge "+g.key,g.key)));
+}
+function unpreview(){
+  if(!state.preview)return;state.preview=false;drawModel(state.model);solid.material.color.set("#91abcd");
+}
+const collection=()=>state.target==="vertex"?state.model?.vertices:state.model?.edges;
+function relist(){
+  const vertex=state.target==="vertex";
+  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):""),g.key)));
+}
+function refresh(){
+  unpreview();
+  const vertex=state.target==="vertex",v=state.model?.vertices??[];
+  geometry(selected,vertex?new Float32Array():linePoints(state.chosen));
+  geometry(marker,new Float32Array(vertex?v.flatMap(x=>x.point):[]));
+  geometry(pickedMarker,new Float32Array(vertex?v.filter(x=>state.chosen.has(x.key)).flatMap(x=>x.point):[]));
+  ui();
+}
+function display(m,reframe=false){
+  unpreview();state.model=m;state.chosen.clear();drawModel(m);
+  relist();
   $("metrics").textContent=m.edges.length+" CAD edges · "+m.volume.toLocaleString(undefined,{maximumFractionDigits:4})+" mm³";
+  solid.geometry.computeBoundingBox();const s=solid.geometry.boundingBox.getSize(new T.Vector3()).toArray();
+  $("measure").textContent=s.map(n=>n.toFixed(2)).join(" × ")+" mm · "+m.area.toLocaleString(undefined,{maximumFractionDigits:2})+" mm² surface";
   $("drop").hidden=true;if(reframe)fit();refresh();
 }
 const a=new T.Vector3(),b=new T.Vector3(),pt=new T.Vector3(),cursor=new T.Vector2(),ray=new T.Raycaster();
 function pick(x,y){
-  const m=state.model;if(!m||state.busy||!outline.visible)return null;
+  const m=state.model,vertex=state.target==="vertex";if(!m||state.busy||state.preview||(!outline.visible&&!vertex))return null;
   const rect=renderer.domElement.getBoundingClientRect(),pts=m.lines;
   cursor.set(x/rect.width*2-1,1-y/rect.height*2);ray.setFromCamera(cursor,cam);
-  const surface=ray.intersectObject(solid,false)[0];
-  let min=64, key=null, bestDepth=Infinity;
+  const surface=solid.visible&&$("xray").getAttribute("aria-pressed")!=="true"?ray.intersectObject(solid,false)[0]:null;
+  let min=Math.max(2,Math.min(30,+$("pick-radius").value||8))**2, key=null, bestDepth=Infinity;
+  if(vertex){
+    for(const v of m.vertices){
+      pt.fromArray(v.point);const depth=pt.distanceTo(cam.position);a.copy(pt).project(cam);
+      if(Math.abs(a.z)>1||surface&&depth>surface.distance*1.02)continue;
+      const d=(x-(a.x+1)*rect.width/2)**2+(y-(1-a.y)*rect.height/2)**2;
+      if(d<=min&&(d<min-.01||depth<bestDepth)){min=d;bestDepth=depth;key=v.key;}
+    }
+    return key;
+  }
   for(const g of m.edges)for(let i=g.start*3;i<(g.start+g.count)*3;i+=6){
     a.fromArray(pts,i).project(cam);b.fromArray(pts,i+3).project(cam);
     if(Math.abs(a.z)>1||Math.abs(b.z)>1)continue;
@@ -83,17 +120,28 @@ function pick(x,y){
   return key;
 }
 const canvas=renderer.domElement;
+function chain(k){
+  const options={turn:Math.max(0,Math.min(180,Number($("turn").value))),
+    limit:Math.floor(Math.max(1,Math.min(16000,+$("limit").value||128))),reach:Math.max(0,+$("reach").value||0),both:$("both").checked,
+    branch:$("branch").checked,crease:Math.max(0,Math.min(180,+$("crease").value||0))};
+  return state.target==="vertex"?traceVertexChain(state.model.edges,state.model.vertices,k,options):traceChain(state.model.edges,k,options);
+}
 let drag;
 canvas.addEventListener("pointerdown",e=>{drag=e.button===0?[e.clientX,e.clientY]:null;});
 canvas.addEventListener("pointerup",e=>{
   const down=drag;drag=null;if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;
   const r=canvas.getBoundingClientRect(),k=pick(e.clientX-r.left,e.clientY-r.top);
-  if(k===null)return;if(state.chosen.has(k))state.chosen.delete(k);else state.chosen.add(k);refresh();
+  if(k===null)return;
+  if(e.altKey){const keys=chain(k);if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();for(const key of keys)state.chosen.add(key);say("Selected "+keys.length+(state.target==="vertex"?" connected CAD vertex/vertices.":" connected CAD edge(s)."));}
+  else if(e.shiftKey)state.chosen.delete(k);
+  else {if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();state.chosen.add(k);}
+  refresh();
 });
 canvas.addEventListener("pointermove",e=>{
-  if(e.buttons)return;
+  if(e.buttons||state.target==="vertex")return;
   const r=canvas.getBoundingClientRect(),k=pick(e.clientX-r.left,e.clientY-r.top);
-  if(k!==hover.userData.key){hover.userData.key=k;geometry(hover,linePoints(k===null?new Set():new Set([k])));}
+  const tag=k===null?null:k+":"+e.altKey;
+  if(tag!==hover.userData.key){hover.userData.key=tag;geometry(hover,linePoints(k===null?new Set():new Set(e.altKey?chain(k):[k])));}
 });
 canvas.addEventListener("pointerleave",()=>{hover.userData.key=null;geometry(hover,new Float32Array());});
 function send(op,data={},transfer=[]){
@@ -115,8 +163,8 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      state.model=null;state.chosen.clear();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
-      for(const o of [solid,outline,selected,hover])geometry(o,new Float32Array());
+      state.model=null;state.preview=false;state.chosen.clear();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
     };
     await send("init",{wasm:$("wasm-data").textContent.trim()});
@@ -142,33 +190,90 @@ $("file").onchange=e=>{const f=e.target.files[0];e.target.value="";load(f);};
 $("demo").onclick=()=>act("Opening demo…",async()=>{
   await engine();const {model}=await send("demo");state.name="Demo block.step";$("filename").textContent=state.name;display(model,true);say("Demo solid ready.");
 });
+$("sample").onclick=()=>act("Opening test plate.",async()=>{
+  await engine();const {model}=await send("sample");state.name="Test plate.step";$("filename").textContent=state.name;display(model,true);
+  say("Test plate ready. Try tracing the three angled rim segments, or finish the hole.");
+});
 for(const e of ["dragenter","dragover"])view.addEventListener(e,event=>{event.preventDefault();view.classList.add("drag");});
 view.addEventListener("dragleave",()=>view.classList.remove("drag"));
 view.addEventListener("drop",e=>{e.preventDefault();view.classList.remove("drag");load(e.dataTransfer.files[0]);});
 $("edge-list").onchange=()=>{state.chosen=new Set([...$("edge-list").selectedOptions].map(o=>+o.value));refresh();};
-$("all").onclick=()=>{state.chosen=new Set(state.model.edges.map(g=>g.key));refresh();};
+$("all").onclick=()=>{state.chosen=new Set(collection().map(g=>g.key));refresh();};
 $("clear").onclick=()=>{state.chosen.clear();refresh();};
-for(const m of ["chamfer","fillet"])$(m).onclick=()=>{
-  state.mode=m;$("size-label").textContent=m==="chamfer"?"Chamfer distance (mm)":"Fillet radius (mm)";
-  for(const k of ["chamfer","fillet"])$(k).setAttribute("aria-pressed",String(k===m));
+$("extend").onclick=()=>{for(const k of [...state.chosen])for(const edge of chain(k))state.chosen.add(edge);refresh();say("Selection extended to "+state.chosen.size+" CAD "+(state.target==="vertex"?"vertices.":"edges."));};
+for(const m of modes)$(m).onclick=()=>{
+  state.mode=m;$("size-label").textContent=m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
+  $("radius").hidden=$("radius-label").hidden=!["chamfillet","flatillet"].includes(m);
+  $("mode-help").textContent=state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
+};
+for(const t of ["edge","vertex"])$("select-"+t).onclick=()=>{
+  if(state.busy)return;state.target=t;state.chosen.clear();
+  $("flatillet").hidden=t!=="vertex";
+  for(const k of ["edge","vertex"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
+  relist();$(state.mode==="flatillet"&&t==="edge"?"chamfer":state.mode).click();
+};
+function editData(){return{target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
+  angle:Number($("angle").value),side:Number($("side").value),clamp:$("clamp").checked};}
+for(const k of ["size","radius","angle","side","clamp"])$(k).oninput=()=>{if(state.preview){refresh();say("Parameters changed. Preview again or apply.");}};
+$("preview").onclick=()=>{
+  if(state.preview){refresh();say("Preview dismissed. Solid unchanged.");return;}
+  act("Building CAD preview.",async()=>{
+    const data=editData(),{model,usedSize}=await send("preview",data);drawModel(model);state.preview=true;solid.material.color.set("#96cbb5");
+    for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
+    const delta=model.volume-state.model.volume;
+    say("Preview only. "+(usedSize<data.size?"Size limited to "+usedSize.toFixed(3)+" mm. ":"")+
+      "Volume change: "+(delta>0?"+":"")+delta.toFixed(4)+" mm³. Apply to commit.");
+  });
 };
 $("apply").onclick=()=>act("Finishing CAD edges…",async()=>{
   const mode=state.mode;
-  const {model}=await send("edit",{mode,size:Number($("size").value),edges:[...state.chosen]});
-  display(model);say(mode==="chamfer"?"Chamfer applied. CAD solid validated.":"Fillet applied. CAD solid validated.");
+  const data=editData(),{model,usedSize}=await send("edit",data);
+  display(model);say(mode[0].toUpperCase()+mode.slice(1)+" applied. CAD solid validated."+
+    (usedSize<data.size?" Size limited to "+usedSize.toFixed(3)+" mm.":""));
 });
 for(const k of ["undo","redo"])$(k).onclick=()=>act("Updating history…",async()=>{
   const {model}=await send(k);if(model)display(model);say(k==="undo"?"Previous solid restored.":"Edit restored.");
 });
 $("frame").onclick=fit;
 $("edge-toggle").onclick=()=>{outline.visible=!outline.visible;$("edge-toggle").setAttribute("aria-pressed",outline.visible);};
+function toggle(id,fn){$(id).onclick=()=>{const on=$(id).getAttribute("aria-pressed")!=="true";$(id).setAttribute("aria-pressed",on);fn(on);};}
+toggle("solid-toggle",on=>{solid.visible=on;});
+toggle("xray",on=>{outline.material.depthTest=!on;marker.material.depthTest=!on;});
+toggle("theme",on=>{
+  document.body.dataset.theme=on?"light":"dark";$("theme").textContent=on?"Dark theme":"Light theme";
+  renderer.setClearColor(on?"#d5e2ec":"#162028");
+});
+function download(file,name){
+  const url=URL.createObjectURL(file),a=document.createElement("a");a.href=url;a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+$("save-app").onclick=()=>download(new Blob([originalApp],{type:"text/html"}),"stepsculpt.html");
+$("smooth").onchange=()=>{solid.material.flatShading=!$("smooth").checked;solid.material.needsUpdate=true;};
+$("detail").onchange=()=>act("Refreshing display mesh.",async()=>{
+  const {model}=await send("remesh",{tolerance:Number($("detail").value)});display(model);say("Display detail updated. CAD geometry unchanged.");
+});
+$("stl").onclick=()=>{
+  refresh();
+  const binary=$("stl-encoding").value==="binary";
+  let result=new STLExporter().parse(solid,{binary});
+  if(!binary){
+    const dp=Math.max(3,Math.min(12,Math.floor(Number($("stl-precision").value)||7)));
+    result=result.replace(/(vertex )([^\n]+)/g,(_,a,b)=>a+b.trim().split(/\s+/).map(x=>Number(x).toFixed(dp)).join(" "));
+  }
+  download(new Blob([result],{type:"model/stl"}),state.name.replace(/\.(step|stp)$/i,"")+"-mesh.stl");say("Exported a tessellated copy. STEP solid unchanged.");
+};
 $("save").onclick=()=>act("Writing STEP…",async()=>{
   const {file}=await send("export");const url=URL.createObjectURL(file),a=document.createElement("a");
   a.href=url;a.download=state.name.replace(/\.(step|stp)$/i,"")+"-sculpted.step";a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1500);say("Exported the edited STEP solid.");
 });
 window.addEventListener("keydown",e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))return;
+  if(/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))return;
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&["z","y"].includes(e.key.toLowerCase())){
+    e.preventDefault();$(e.shiftKey||e.key.toLowerCase()==="y"?"redo":"undo").click();return;
+  }
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
   if(e.key.toLowerCase()==="o")$("open").click();
   if(e.key.toLowerCase()==="f")fit();
 });
