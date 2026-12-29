@@ -72,12 +72,24 @@ const {chromium}=require(path.resolve(dep));
     await qs("#clear").click();await qs("#xray").click(); const canvas=qs("#view canvas"), bounds=await canvas.boundingBox(); await canvas.click({force:true,position:{x:hit[0]-bounds.x,y:hit[1]-bounds.y},modifiers:["Alt"]});
     await wait("Selected 1 connected CAD edge");assert.equal(await qs("#count").textContent(),"1 selected");
     await qs("#select-vertex").click();assert.equal(await qs("#edge-list option").count(),8);
+    if(process.env.STEP_CORNER_SHOTS){
+      const corner=await qs("#edge-list option").evaluateAll(list=>list
+        .map(o=>({id:o.value,p:o.textContent.split("·").at(-1).split(",").map(Number)}))
+        .sort((a,b)=>Math.hypot(a.p[0]-30,a.p[1],a.p[2]-15)-Math.hypot(b.p[0]-30,b.p[1],b.p[2]-15))[0]?.id);
+      assert.ok(corner);await qs("#edge-list").selectOption(corner);
+      for(const mode of ["chamfer","fillet","flatillet"]){
+        await qs("#"+mode).click();await qs("#size").fill("3");
+        if(mode==="flatillet")await qs("#radius").fill("0.55");
+        await qs("#preview").click();await wait("Preview only");await page.screenshot({path:"corner-"+mode+".png"});
+        await qs("#preview").click();await wait("Preview dismissed");
+      }
+    }
     await qs("#edge-list").selectOption("1");await qs("#size").fill("2");
     await qs("#flatillet").click();await qs("#radius").fill("0.15");await qs("#apply").click();await wait("Flatillet applied");
     assert.notEqual(await metric(),demo);
     await qs("#frame").click();await page.keyboard.press("Control+z");await wait("Previous solid restored");assert.equal(await metric(),demo);
     await qs("#frame").click();await page.keyboard.press("Control+Shift+z");await wait("Edit restored");
-    await qs("#theme").click();assert.equal(await qs("body").getAttribute("data-theme"),"light");
+    await qs(".appearance summary").click();await qs("#theme").selectOption("light");await qs("#palette").selectOption("graphite");assert.equal(await qs("body").getAttribute("data-theme"),"light");await qs(".appearance summary").click();
     assert.equal(await qs("#xray").getAttribute("aria-pressed"),"true");
     await qs("details").last().locator("summary").click();
     await qs("#detail").selectOption(".01");await wait("Display detail updated");
@@ -90,7 +102,7 @@ const {chromium}=require(path.resolve(dep));
     await app.saveAs(saved);await page.goto(pathToFileURL(saved).href);
     await qs("#demo").click();await wait("Demo solid ready");
     await qs("#sample").click();await wait("Test plate ready");
-    await qs("details").first().locator("summary").click();
+    await qs("aside details").first().locator("summary").click();
     await qs("#limit").fill("3");await qs("#turn").fill("42");
     let chained=false;
     for(const {value} of await qs("#edge-list option").evaluateAll(list=>list.map(o=>({value:o.value})))){

@@ -33,6 +33,8 @@ For angled bevels, preview because the reference face depends on the contour.
 Use **Fit**, solid/edge display, X-ray, theme, and adjustable picking to inspect
 small features. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo/redo, O opens, F frames.
 **Save app** downloads a clean offline copy without the current part.
+**Appearance** sets independent interface and viewport palettes. Hover or focus
+the question marks for parameter explanations.
 
 ### Limits
 
@@ -48,9 +50,12 @@ curved STEP surfaces remain analytic where the kernel generates them.
 
 Run `npm ci && npm run build` with Node.js 24. Output: `dist/stepsculpt.html`.
 See [third-party notices](THIRD-PARTY.md).
+For embedding in a CAD tool, see the [DOM-free session API](API.md).
 
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
+- `node tests/session.mjs` checks independent documents, API lifecycle
+  and parallel imports/exports in Node.
 - `node tests/browser.cjs <playwright-core directory> <10 mm cube.step> <Chromium executable>`
   exercises the offline app, STEP reimports, selection, preview, history,
   failed-edit recovery and exports. A matching cube is in the

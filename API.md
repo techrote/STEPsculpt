@@ -1,0 +1,64 @@
+# STEPsculpt session API
+
+The standalone HTML and other callers use the same DOM-free [session module](src/session.js).
+Its inputs, display geometry and return types are defined in [session.d.ts](src/session.d.ts).
+Use an ES module bundler in the browser, or import it directly with Node.js 24.
+This repository is not published to npm.
+
+```js
+import { readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { createStepSession } from "./src/session.js";
+
+const require = createRequire(import.meta.url);
+const wasm = await readFile(require.resolve("replicad-opencascadejs/wasm"));
+const cad = await createStepSession(wasm);
+try {
+  const { model } = await cad.execute("open", { file: await readFile("part.step") });
+  const edge = model.edges.find(e => e.kind === "CIRCLE");
+  if (!edge) throw new Error("No circular edge to finish");
+  const finish = { mode: "chamfer", target: "edge", edges: [edge.key], size: 0.5 };
+  await cad.execute("preview", finish);
+  await cad.execute("edit", finish);
+  const { file } = await cad.execute("export");
+  await writeFile("finished.step", new Uint8Array(await file.arrayBuffer()));
+} finally {
+  await cad.dispose();
+}
+```
+
+Pass the raw, uncompressed OCCT WASM bytes or a compiled WebAssembly module.
+The first session shares its loaded engine with other sessions in the same realm.
+Each session owns its committed solid, tessellation options, commands and
+undo/redo stacks. Commands queue in call order for that session. For a
+responsive browser, run heavy session operations in a Worker; see the
+[standalone worker adapter](src/kernel.js) for a minimal example.
+
+| Command | Input | Result |
+| --- | --- | --- |
+| `open` | `{file}`: ArrayBuffer or Uint8Array containing STEP | Model; replaces the document and clears history on success |
+| `demo` / `sample` | None | Opens a rectangular block or test plate |
+| `preview` | FinishRequest | Candidate model and effective size, no commit |
+| `edit` | FinishRequest | Committed model and effective size; one undo entry |
+| `remesh` | `{tolerance: 0.01 | 0.04 | 0.15}`, in mm | New display geometry, unchanged analytic solid |
+| `undo` / `redo` | None | Restored model, or no model when history is empty |
+| `export` | None | Blob of the committed STEP document |
+
+Lengths are normalized to millimeters, areas to square millimeters, volumes
+to cubic millimeters and angles to degrees. `positions` and `normals` are XYZ
+triples; `triangles` stores indexed faces. `lines` stores XYZ pairs of endpoints;
+each edge's `start` and `count` are vertex offsets into that array. Edge and
+vertex keys are scoped to a single returned model. Refresh your selection
+after changes, and do not use preview keys for committed edits. Render data is
+not a substitute for the B-rep: the geometry in an exported STEP file comes
+from the session's CAD solid, not these arrays.
+
+`traceChain` and `traceVertexChain` in [chains.js](src/chains.js) are pure helpers.
+They take the model's topology and a selected key, with optional maximum
+`turn` (degrees), `limit` (edges), `reach` (mm), minimum `crease` (degrees),
+`both` (two directions) and `branch` (stop on a fork).
+
+An invalid import or edit rejects without replacing the current solid or
+clearing history. Call `dispose()` to release a document, including its
+history. It waits for queued operations and rejects new ones. The shared
+WASM engine remains loaded for subsequent documents.

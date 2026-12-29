@@ -2,6 +2,9 @@
 import * as T from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {STLExporter} from "three/addons/exporters/STLExporter.js";
+import {LineSegments2} from "three/addons/lines/LineSegments2.js";
+import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
+import {LineMaterial} from "three/addons/lines/LineMaterial.js";
 import {traceChain,traceVertexChain} from "./chains.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
@@ -18,8 +21,17 @@ scene.add(new T.HemisphereLight("#def1ff","#434130",2.4));
 const lamp=new T.DirectionalLight("#fff0cc",2.4);lamp.position.set(0,-5,7);scene.add(lamp);
 const solid=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:"#91abcd",roughness:.62,side:T.DoubleSide}));
 const outline=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#162129"}));
-const selected=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#ffca76",depthTest:false}));
-const hover=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#85ffec",depthTest:false}));
+function emphasis(color,width,order){
+  const group=new T.Group(),g=new LineSegmentsGeometry();
+  g.setPositions(new Float32Array(0));group.userData.isEmphasis=true;
+  for(const [lineColor,lineWidth,i] of [["#090e13",width+5,0],[color,width,1]]){
+    const line=new LineSegments2(g,new LineMaterial({color:lineColor,linewidth:lineWidth,depthTest:false,depthWrite:false}));
+    line.renderOrder=order+i;line.frustumCulled=false;group.add(line);
+  }
+  group.visible=false;return group;
+}
+const selected=emphasis("#ffca76",8,3);
+const hover=emphasis("#85ffec",7,5);
 const marker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#b8e2ff",size:6,sizeAttenuation:false}));
 const pickedMarker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#ffca76",size:10,sizeAttenuation:false,depthTest:false}));
 pickedMarker.renderOrder=5;
@@ -30,6 +42,12 @@ new ResizeObserver(()=>{
 }).observe(view);
 renderer.setAnimationLoop(()=>{orbit.update();renderer.render(scene,cam);});
 function geometry(obj,points){
+  if(obj.userData.isEmphasis){
+    obj.visible=points.length>0;if(!obj.visible)return;
+    const g=new LineSegmentsGeometry();g.setPositions(points);obj.children[0].geometry.dispose();
+    for(const child of obj.children)child.geometry=g;
+    return;
+  }
   const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(points,3));
   obj.geometry.dispose();obj.geometry=g;obj.frustumCulled=false;
 }
@@ -66,11 +84,12 @@ function drawModel(m){
   geometry(outline,m.lines);geometry(hover,new Float32Array());hover.userData.key=null;
 }
 function unpreview(){
-  if(!state.preview)return;state.preview=false;drawModel(state.model);solid.material.color.set("#91abcd");
+  if(!state.preview)return;state.preview=false;drawModel(state.model);updatePalette();
 }
 const collection=()=>state.target==="vertex"?state.model?.vertices:state.model?.edges;
 function relist(){
   const vertex=state.target==="vertex";
+  document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":"Edge selection";
   $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):""),g.key)));
 }
 function refresh(){
@@ -219,7 +238,7 @@ for(const k of ["size","radius","angle","side","clamp"])$(k).oninput=()=>{if(sta
 $("preview").onclick=()=>{
   if(state.preview){refresh();say("Preview dismissed. Solid unchanged.");return;}
   act("Building CAD preview.",async()=>{
-    const data=editData(),{model,usedSize}=await send("preview",data);drawModel(model);state.preview=true;solid.material.color.set("#96cbb5");
+    const data=editData(),{model,usedSize}=await send("preview",data);drawModel(model);state.preview=true;updatePalette();
     for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
     const delta=model.volume-state.model.volume;
     say("Preview only. "+(usedSize<data.size?"Size limited to "+usedSize.toFixed(3)+" mm. ":"")+
@@ -240,10 +259,45 @@ $("edge-toggle").onclick=()=>{outline.visible=!outline.visible;$("edge-toggle").
 function toggle(id,fn){$(id).onclick=()=>{const on=$(id).getAttribute("aria-pressed")!=="true";$(id).setAttribute("aria-pressed",on);fn(on);};}
 toggle("solid-toggle",on=>{solid.visible=on;});
 toggle("xray",on=>{outline.material.depthTest=!on;marker.material.depthTest=!on;});
-toggle("theme",on=>{
-  document.body.dataset.theme=on?"light":"dark";$("theme").textContent=on?"Dark theme":"Light theme";
-  renderer.setClearColor(on?"#d5e2ec":"#162028");
-});
+const palettes={steel:["#162028","#91abcd","#162129"],paper:["#e7edf2","#6087aa","#172c3c"],graphite:["#252529","#bdbbc4","#16161a"],clay:["#272329","#dbb097","#322121"]};
+function updatePalette(){
+  const [bg,part,edge]=palettes[$("palette").value]??palettes.steel;
+  renderer.setClearColor(bg);solid.material.color.set(state.preview?"#96cbb5":part);outline.material.color.set(edge);
+}
+function preference(key,value){
+  try{if(value!==undefined)localStorage.setItem("stepsculpt."+key,value);else return localStorage.getItem("stepsculpt."+key);}catch{/* file: storage is optional */}
+}
+for(const id of ["theme","palette"]){
+  const value=preference(id);if([...$(id).options].some(o=>o.value===value))$(id).value=value;
+  $(id).onchange=()=>{preference(id,$(id).value);document.body.dataset.theme=$("theme").value;updatePalette();};
+}
+document.body.dataset.theme=$("theme").value;updatePalette();
+const helps={
+  "crease":"Ignore candidate chain edges below this angle between neighboring faces. A value of 0 disables this filter.",
+  "turn":"Maximum change in travel direction between connected CAD edges. Straight is 0°; a square turn is 90°.",
+  "limit":"Maximum edges included in a trace, including its seed.",
+  "reach":"Maximum length along a chain measured from the middle of the seed. Zero means unlimited.",
+  "pick-radius":"Screen-space distance within which a click can pick an edge or vertex. Does not change highlight width.",
+  "both":"Trace away from both endpoints of the seed instead of following just its forward end.",
+  "branch":"Stop rather than choosing between multiple eligible continuations.",
+  "size":"Millimeters: use a bevel distance, a fillet radius, or a corner setback as labeled.",
+  "radius":"Independent radius applied along the newly created bevel shoulders or corner rim.",
+  "angle":"45° is equal-distance bevel mode. Other angles are measured from the chosen reference face.",
+  "side":"Choose the first or second adjacent CAD face for angle measurement. Preview to see which side is deeper.",
+  "clamp":"Limit the requested size to 45% of the shortest selected edge. The kernel can still reject a tight blend.",
+  "detail":"Controls display mesh and STL export precision, not the analytic STEP model.",
+  "smooth":"Smooth shading over mesh triangles. Has no effect on exported STEP or STL geometry.",
+  "stl-encoding":"Binary is compact. ASCII is inspectable and uses the decimal precision below.",
+  "stl-precision":"Number of decimal places used for ASCII vertex coordinates. Does not apply to binary STL or STEP."
+};
+for(const [id,desc] of Object.entries(helps)){
+  const input=$(id),label=document.querySelector('label[for="'+id+'"]')??input.closest("label");
+  if(!label)continue;
+  const tip=document.createElement("span");tip.className="info-tip";tip.tabIndex=0;tip.textContent="?";tip.title=desc;
+  tip.setAttribute("aria-label",desc);input.title=desc;
+  tip.addEventListener("click",e=>e.preventDefault());
+  label.append(" ",tip);
+}
 function download(file,name){
   const url=URL.createObjectURL(file),a=document.createElement("a");a.href=url;a.download=name;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1500);
