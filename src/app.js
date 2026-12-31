@@ -76,27 +76,59 @@ function clearSection(){
 }
 function sectionClip(){
   if(!state.section)return;
-  const n=new T.Vector3();n.setComponent(["x","y","z"].indexOf(state.section.axis),$("section-flip").checked?1:-1);
-  const plane=new T.Plane(n,$("section-flip").checked?-state.section.offset:state.section.offset);
+  const sign=$("section-flip").checked?1:-1;
+  const plane=new T.Plane(new T.Vector3(...state.section.normal).multiplyScalar(sign),-sign*state.section.coordinate);
   solid.material.clippingPlanes=[plane];outline.material.clippingPlanes=[plane];
+}
+function selectedSectionFace(){
+  const normal=faceViewNormal();
+  if(!normal)return null;
+  const f=state.model.faces.find(f=>state.chosen.has(f.key));
+  if(f.planeOrigin?.length!==3||!f.planeOrigin.every(Number.isFinite))return null;
+  return {revision:state.model.revision,key:f.key,normal:normal.toArray(),origin:f.planeOrigin.slice()};
+}
+function sectionReference(){
+  return state.sectionReference?.revision===state.model?.revision?state.sectionReference:null;
+}
+function clearSectionReference(){
+  state.sectionReference=null;
+  if($("section-axis").value==="face")$("section-axis").value="z";
 }
 function sectionOffset(){
   if(!state.model)return;
-  solid.geometry.computeBoundingBox();
-  const i=["x","y","z"].indexOf($("section-axis").value),box=solid.geometry.boundingBox;
-  const lo=box.min.getComponent(i),hi=box.max.getComponent(i);
-  $("section-offset").value=String((lo+hi)/2);
-  $("section-range").textContent="Model bounds: "+lo.toFixed(2)+" … "+hi.toFixed(2)+" mm";
+  const axis=$("section-axis").value,ref=sectionReference();
+  let lo=Infinity,hi=-Infinity;
+  if(axis==="face"&&ref){
+    const [nx,ny,nz]=ref.normal,base=nx*ref.origin[0]+ny*ref.origin[1]+nz*ref.origin[2],p=state.model.positions;
+    for(let i=0;i<p.length;i+=3){
+      const d=nx*p[i]+ny*p[i+1]+nz*p[i+2]-base;
+      lo=Math.min(lo,d);hi=Math.max(hi,d);
+    }
+    $("section-range").textContent="Approx. display bounds from face: "+lo.toFixed(2)+" … "+hi.toFixed(2)+" mm";
+    $("section-reference").textContent="Face "+ref.key+" reference snapshot · signed offset along face normal · section uses all bodies.";
+    $("section-offset-label").textContent="Offset from face (mm)";
+  }else{
+    solid.geometry.computeBoundingBox();
+    const i=["x","y","z"].indexOf(axis),box=solid.geometry.boundingBox;
+    lo=box.min.getComponent(i);hi=box.max.getComponent(i);
+    $("section-range").textContent="Model bounds: "+lo.toFixed(2)+" … "+hi.toFixed(2)+" mm";
+    $("section-reference").textContent="";$("section-offset-label").textContent="Plane coordinate (mm)";
+  }
+  $("section-offset").value=Number.isFinite(lo+hi)?String(Number(((lo+hi)/2).toFixed(6))):"0";
 }
 function showSection(receipt){
-  if(receipt.revision!==state.model?.revision||receipt.axis!==$("section-axis").value||
+  const axis=$("section-axis").value,ref=sectionReference();
+  const n=receipt.normal,coordinate=receipt.coordinate;
+  if(receipt.revision!==state.model?.revision||receipt.axis!==axis||
+    (axis==="face"&&(!ref||receipt.faceKey!==ref.key))||
     receipt.offset!==Number($("section-offset").value)||!Number.isFinite(receipt.length)||receipt.length<0||
-    !receipt.segments.every(Number.isFinite))throw Error("Stale or invalid section receipt.");
+    n?.length!==3||!n.every(Number.isFinite)||Math.abs(Math.hypot(...n)-1)>1e-7||
+    !Number.isFinite(coordinate)||!receipt.segments.every(Number.isFinite))throw Error("Stale or invalid section receipt.");
   state.section=receipt;
   geometry(sectionContour,receipt.segments);sectionClip();
   $("section-facts").textContent=receipt.edges.length+" native section edges · "+receipt.length.toFixed(4)+
     " mm total curve length"+(receipt.edges.length===0?" · no section curves at this plane":"")+
-    ". Cyan curves approximate native geometry for display; no new CAD edges are selectable.";
+    (axis==="face"?" · from Face "+ref.key+" at signed "+receipt.offset+" mm":"")+". Cyan curves approximate native geometry for display; no new CAD edges are selectable.";
 }
 // A view-only overlay of native witness points; never attach to the CAD mesh,
 // pick candidates, or STL export. A contrasting outline remains visible over
@@ -187,6 +219,8 @@ function ui(){
   const sliced=!!state.section;
   for(const k of ["section-axis","section-offset","section-run"])$(k).disabled=b||!m||!!state.preview;
   $("section-exit").disabled=b||!sliced;$("section-flip").disabled=b||!sliced;
+  $("section-use-face").disabled=b||sliced||!selectedSectionFace();
+  $("section-axis").querySelector('option[value="face"]').disabled=!sectionReference();
   for(const k of ["select-edge","select-vertex","select-face"])$(k).disabled=b||sliced;
   if(sliced)for(const k of ["edge-list","all","clear","extend","body-filter","apply","preview","clearance","outer-boundary","inner-boundary","patch-boundary","face-view"])$(k).disabled=true;
   $("count").textContent=n+" selected";
@@ -255,7 +289,7 @@ function refresh(){
   ui();
 }
 function display(m,reframe=false){
-  clearSection();unpreview();state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);sectionOffset();
+  clearSection();clearSectionReference();unpreview();state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);sectionOffset();
   clearChainDiagnostics();updateBodySelector();relist();
   $("metrics").textContent=m.edges.length+" CAD edges · "+m.volume.toLocaleString(undefined,{maximumFractionDigits:4})+" mm³ · "+m.bodies.length+(m.bodies.length===1?" body":" bodies");
   solid.geometry.computeBoundingBox();const s=solid.geometry.boundingBox.getSize(new T.Vector3()).toArray();
@@ -417,13 +451,21 @@ for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":kind==="patch"?"patch perimeter":"inner rim")+" CAD edge(s).");
 };
 $("section-axis").onchange=()=>{clearSection();sectionOffset();ui();};
+$("section-use-face").onclick=()=>{
+  const face=selectedSectionFace();if(!face)return;
+  clearSection();state.sectionReference=face;
+  $("section-axis").querySelector('option[value="face"]').disabled=false;$("section-axis").value="face";
+  sectionOffset();ui();say("Native plane referenced from Face "+face.key+". Set signed offset, then Inspect section.");
+};
 $("section-offset").oninput=()=>{clearSection();ui();};
 $("section-flip").onchange=sectionClip;
 $("section-exit").onclick=()=>{clearSection();refresh();say("Section closed. Full solid restored.");};
 $("section-run").onclick=()=>act("Computing native section…",async()=>{
   clearSection();clearClearance();
   if(!$("section-offset").value.trim())throw Error("Enter a section offset in millimeters.");
-  const receipt=await send("section",{revision:state.model.revision,axis:$("section-axis").value,offset:Number($("section-offset").value)});
+  const axis=$("section-axis").value,ref=sectionReference();
+  if(axis==="face"&&!ref)throw Error("Reference a current planar face first.");
+  const receipt=await send("section",{revision:state.model.revision,axis,offset:Number($("section-offset").value),...(axis==="face"?{faceKey:ref.key}:{})});
   state.chosen.clear();clearChainDiagnostics();refresh();
   showSection(receipt);say("Native section ready. Inspection only; solid unchanged.");
 });

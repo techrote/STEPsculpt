@@ -604,12 +604,25 @@ export async function createStepSession(wasm){
   // a bounded display approximation, never exported or made selectable.
   function section(d){
     if(d.revision!==revision)throw Error("Section is stale; inspect the current committed solid.");
-    if(!["x","y","z"].includes(d.axis)||!Number.isFinite(d.offset)||Math.abs(d.offset)>1e9)
-      throw Error("Choose a model axis and finite section offset in millimeters.");
-    const i=["x","y","z"].indexOf(d.axis),n=[0,0,0];n[i]=1;
+    if(!["x","y","z","face"].includes(d.axis)||!Number.isFinite(d.offset)||Math.abs(d.offset)>1e9)
+      throw Error("Choose a model axis or planar face and finite section offset in millimeters.");
+    let n=[0,0,0],coordinate=d.offset;
+    if(d.axis==="face"){
+      const f=faceInfoByKey.get(d.faceKey);
+      if(!f)throw Error("Unknown section reference face.");
+      if(f.kind!=="PLANE"||!f.normal?.every(Number.isFinite)||!f.planeOrigin?.every(Number.isFinite)||
+        f.normal.length!==3||f.planeOrigin.length!==3||Math.abs(norm(f.normal)-1)>1e-7)
+        throw Error("Select a native planar face with a verified supporting plane.");
+      n=f.normal.map(v=>v/norm(f.normal));
+      coordinate=dot(n,f.planeOrigin)+d.offset;
+      if(!Number.isFinite(coordinate)||Math.abs(coordinate)>1e9)throw Error("Section plane is outside supported coordinates.");
+    }else{
+      if(d.faceKey!==undefined)throw Error("Axis section does not use a face reference.");
+      n[["x","y","z"].indexOf(d.axis)]=1;
+    }
     let plane,tool,result;const edges=[],segments=[];
     try{
-      plane=new oc.gp_Pln(...n,-d.offset);
+      plane=new oc.gp_Pln(...n,-coordinate);
       tool=new oc.BRepAlgoAPI_Section(shape.wrapped,plane,false);
       tool.Approximation(false);tool.Build();
       if(!tool.IsDone())throw Error("Native section could not be resolved.");
@@ -626,7 +639,7 @@ export async function createStepSession(wasm){
           for(let k=0;k<=divisions;k++){
             const v=e.pointAt(k/divisions);
             let point;try{point=v.toTuple();}finally{v.delete();}
-            if(!point.every(Number.isFinite)||Math.abs(point[i]-d.offset)>1e-5+Number.EPSILON*Math.abs(d.offset)*64)
+            if(!point.every(Number.isFinite)||Math.abs(dot(n,point)-coordinate)>1e-5+Number.EPSILON*Math.abs(coordinate)*64)
               throw Error("Native section point is outside the requested plane.");
             if(previous)segments.push(...previous,...point);
             previous=point;
@@ -634,7 +647,7 @@ export async function createStepSession(wasm){
           edges.push({kind,length});
         }finally{e.delete();}
       }
-      return {revision,axis:d.axis,offset:d.offset,edges,length:edges.reduce((a,e)=>a+e.length,0),segments:Float32Array.from(segments)};
+      return {revision,axis:d.axis,offset:d.offset,normal:n,coordinate,...(d.axis==="face"?{faceKey:d.faceKey}:{}),edges,length:edges.reduce((a,e)=>a+e.length,0),segments:Float32Array.from(segments)};
     }finally{result?.delete();tool?.delete();plane?.delete();}
   }
   async function run(op,d){

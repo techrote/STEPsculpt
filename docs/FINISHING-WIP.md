@@ -577,3 +577,49 @@ requests. Two exact locked standalone builds identical, 10,904,882 bytes;
 SHA256 `5b792b2fbf0b712bfeb6f79b00e6ed75e819a2c8fc33e64c40d4006383760783`.
 Cloud-native WASM and real headless browser qualification; Windows
 interactive qualification remains separate.
+
+### 2026-12-31 — native signed offset from a selected planar face
+
+Parent `67158e60b4d52500eda417248264363f72411dcb`, tree
+`848bece29f5c6548a732e928dec89f9a3f9be6e0`. Inspect an inclined
+or translated part without rotating or editing it into a world-axis
+orientation. Selected planar face key plus committed revision defines
+the exact analytic supporting plane. Offset is signed millimeters along
+the face's native normal; the returned normalized normal and signed
+coordinate define the clipping plane in actual model coordinates.
+The face key is a reference, not a body restriction: full-model native
+section curves remain useful across adjacent parts. Reject unknown,
+non-planar, mixed axis/face requests, nonfinite, stale or unsupported
+coordinates. The reference is an explicit snapshot, not implicitly
+replaced by subsequent selection. Any new model revision, including
+display remesh, clears the face reference before it can be used again;
+ordinary X/Y/Z inspection remains. Approximate projected display bounds
+are guidance only, not a CAD measurement. No cap, thickness, area,
+arbitrarily parameterized plane, geometry mutation or persistent topology
+identity claim.
+
+Native OCCT WASM **163/163** tilted/translated section checks: 12×8×4
+plate with Ø4 through bore, rotated 35 degrees about Y and translated
+[14,-7,9]. Offset -2 from native exterior inclined plane produces five
+actual edges with total length 52.5663706 mm, circle length 4π, all rendered
+segment endpoints lie on the signed analytic plane within 1e-5 mm.
+Opposite support has reversed normal and same midsection; outside plane
+empty; curved, unknown, stale and mixed-axis/face requests refused.
+Native remesh and full STEP export/reimport retain volume and faces.
+Retained axis section 25/25, native inspection 170, clearance 27 and
+witness presentation 26 passed.
+
+Actual offline Chromium 141.0.7390.0 / Playwright Core 1.57.0:
+physical viewport selection of the synthetic inclined planar face,
+explicit native reference snapshot, subsequent curved-face selection
+does not change the reference, signed -2 offset returns five native
+curves and 52.5664 mm, ordinary selection/finishing guards, both actual
+clipped half screenshots visually inspected, outside section empty,
+axis switches preserve the revision-local reference, export independent
+native reimport retains full solid, remesh clears face reference and
+restores axis/picking, curved face refuses a new reference. Zero page
+errors and HTTP requests. Retained axes section browser workflow also
+passed. Two locked source builds byte-identical, 10,907,876 bytes;
+SHA256 `e91ba1168be6403557b987e706447888558f82a0c1fbd9f3a6edc5f4d3ef0199`.
+No dependencies, licensing, actual private CAD, or Windows interactive
+qualification.

@@ -123,9 +123,17 @@ WASM engine remains loaded for subsequent documents.
 
 `execute("section", {revision, axis: "x" | "y" | "z", offset})` intersects the
 current committed B-rep with the infinite analytic plane at the given model
-coordinate (mm) using OCCT. Returns `{revision, axis, offset, edges, length,
-segments}`. Each edge includes native curve kind and length; total length
-sums the native section edges (not necessarily a single connected loop).
+coordinate (mm) using OCCT. Alternatively, `axis: "face"` requires a current
+native planar `faceKey`; the offset is signed millimeters along that face's
+normal from its analytic supporting plane. The native session resolves the
+plane from the key, never accepts arbitrary display normals, and rejects
+curved, unknown or stale references. The reference defines a plane through
+all bodies rather than an exclusive body filter. Returns
+`{revision, axis, offset, normal, coordinate, faceKey?, edges, length, segments}`,
+where the normalized XYZ vector and signed coordinate define
+`dot(normal, point) = coordinate` in model space. `faceKey` is present only for
+face-reference requests. Each edge includes native curve kind and length;
+total length sums the native section edges (not necessarily a single connected loop).
 `segments` holds paired XYZ points in a Float32Array for display only.
 An empty intersection reports zero section edges, length and segments.
 Stale revisions, invalid/nonfinite offsets, excessive complexity and
