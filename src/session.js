@@ -428,73 +428,109 @@ export async function createStepSession(wasm){
       result.delete();return rounded;
     }catch(e){result?.delete();throw e;}
   }
-  function assertUntouchedBodies(candidate,scope){
+  function assertUntouchedBodies(candidate,scope,keepCount=false){
     const before=[...iterTopo(shape.wrapped,"solid")],after=[...iterTopo(candidate.wrapped,"solid")];
     try{
+      if(keepCount&&before.length!==after.length)throw Error("Finish changes body connectivity.");
       for(const old of before)if(hash(old)!==scope.id&&!after.some(x=>old.IsSame(x)))
         throw Error("The candidate would change an unselected body; select globally to review it.");
     }finally{before.forEach(x=>x.delete());after.forEach(x=>x.delete());}
   }
-  function boreEdit(d){
-    if(d.target!==undefined&&d.target!=="edge"||d.edges.length!==1)throw Error("Select one straight bore opening rim edge.");
-    if(d.revision!==revision)throw Error("Bore selection must match the committed solid revision.");
-    const e=boreInfo.get(d.edges[0]);
-    if(!e)throw Error("Choose a circular inner rim of a straight through-bore or flat-bottom blind hole, not a boss, floor, seam or irregular hole.");
-    const scope=bodies.find(b=>b.key===e.bodyKeys[0]);
-    if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Bore is outside the chosen body scope.");
+  // One compatible bolt-pattern operation is one native transaction, not a
+  // series of committed repairs. All plans reference the original revision.
+  function borePlan(d,e){
     const r=e.radius,R=d.size/2,axis=e.bore.axis,c=e.center;
     if(!(R>r+1e-6))throw Error("Outside diameter must exceed the original bore diameter.");
     const angle=d.angle??90;
     if(d.mode!=="counterbore"&&(!Number.isFinite(angle)||angle<=0||angle>=180))throw Error("Included countersink angle must be between 0° and 180°.");
-    // Counterseat has a cylindrical straight recess followed by a conical
-    // transition into the original bore; one native revolved cutter and undo.
     const cylindricalDepth=d.mode==="counterseat"?d.depth:0;
     if(d.mode==="counterseat"&&(!Number.isFinite(cylindricalDepth)||cylindricalDepth<=1e-6))throw Error("Straight recess depth must be positive.");
     const coneDepth=d.mode==="counterbore"?0:(R-r)/Math.tan(angle*Math.PI/360);
     if(d.mode!=="counterbore"&&(!Number.isFinite(coneDepth)||coneDepth<=1e-6))throw Error("Conical depth must be positive.");
     const depth=d.mode==="counterbore"?d.depth:cylindricalDepth+coneDepth;
     if(!Number.isFinite(depth)||depth<=1e-6||depth>=e.bore.depth-1e-6)throw Error("Finish depth must be positive and leave the original bore below it.");
-    const point=(h,rr,side)=>c.map((x,i)=>x+h*axis[i]+rr*side[i]);
-    let cutter,candidate,profile;
+    const expected=Math.PI*((d.mode==="counterbore"?depth:cylindricalDepth)*(R*R-r*r)
+        +coneDepth*((R*R+R*r+r*r)/3-r*r));
+    if(!Number.isFinite(expected)||expected<=0)throw Error("Bore finish volume must be finite and positive.");
+    return {r,R,axis,c,cylindricalDepth,depth,expected,boreDepth:e.bore.depth};
+  }
+  function verifyBorePlan(m,d,plan){
+    const {r,R,axis,c,depth,cylindricalDepth}=plan;
+    const circle=(x,radius,h)=>x.kind==="CIRCLE"&&Math.abs(x.radius-radius)<1e-6&&x.center&&norm(sub(x.center,c.map((v,i)=>v+h*axis[i])))<1e-6;
+    if(!m.edges.some(x=>x.closed&&circle(x,R,0)))throw Error("Requested analytic lip could not be verified.");
+    if(d.mode==="counterseat"){
+      // OCCT may split the lower circle at the independent cone/cylinder seams.
+      // Require a shared full circle or a topologically closed set of native arcs.
+      const contains=(f,k)=>f.wires?.some(w=>w.complete&&w.edges.includes(k));
+      const sharedRing=(a,b,radius,h)=>{
+        const arcs=m.edges.filter(x=>circle(x,radius,h)&&contains(a,x.key)&&contains(b,x.key));
+        if(Math.abs(arcs.reduce((sum,x)=>sum+x.length,0)-2*Math.PI*radius)>1e-6)return false;
+        if(arcs.length===1)return arcs[0].closed;
+        const ends=new Map();
+        for(const arc of arcs){
+          if(arc.closed||arc.tips.length!==2)return false;
+          for(const t of arc.tips)ends.set(t.id,(ends.get(t.id)??0)+1);
+        }
+        return [...ends.values()].every(n=>n===2);
+      };
+      const cylinders=m.faces.filter(f=>f.kind==="CYLINDRE");
+      if(!m.faces.some(f=>f.kind==="CONE"
+        &&cylinders.some(g=>Math.abs(g.radius-R)<1e-6&&sharedRing(f,g,R,cylindricalDepth))
+        &&cylinders.some(g=>Math.abs(g.radius-r)<1e-6&&sharedRing(f,g,r,depth))))
+        throw Error("Requested cylindrical recess and conical seat could not be verified.");
+    }
+  }
+  function boreEdit(d){
+    if((d.target!==undefined&&d.target!=="edge")||!d.edges.length||d.edges.length>16||new Set(d.edges).size!==d.edges.length)
+      throw Error("Select 1–16 distinct straight bore opening rim edges.");
+    if(d.revision!==revision)throw Error("Bore selection must match the committed solid revision.");
+    const openings=d.edges.map(k=>boreInfo.get(k));
+    if(openings.some(e=>!e))throw Error("Choose a circular inner rim of a straight through-bore or flat-bottom blind hole, not a boss, floor, seam or irregular hole.");
+    const scope=bodies.find(b=>b.key===openings[0].bodyKeys[0]);
+    if(!scope||openings.some(e=>e.bodyKeys.length!==1||e.bodyKeys[0]!==scope.key))
+      throw Error("All selected bore openings must belong exclusively to one body.");
+    if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Bore is outside the chosen body scope.");
+    if(openings.some(e=>Math.abs(e.radius-openings[0].radius)>1e-6))
+      throw Error("Batch bore openings must have the same original diameter.");
+    const plans=openings.map(e=>borePlan(d,e));
+    // Opposite ends of the same straight through-hole are intentionally not
+    // a batch pattern. Select one end per bore, so an original shaft remains.
+    for(let i=0;i<plans.length;i++)for(let j=i+1;j<plans.length;j++){
+      const a=plans[i],b=plans[j],delta=sub(b.c,a.c);
+      if(dot(a.axis,b.axis)<-1+1e-8&&norm(cross(delta,a.axis))<1e-6
+        &&Math.abs(dot(delta,a.axis)-a.boreDepth)<1e-6&&Math.abs(a.boreDepth-b.boreDepth)<1e-6)
+        throw Error("Choose only one opening per original bore.");
+    }
+    let stock=shape;
     try{
-      if(d.mode==="counterbore")cutter=makeCylinder(R,depth,c,axis);
-      else{
-        const ref=Math.abs(axis[0])<.9?[1,0,0]:[0,1,0],crossed=cross(axis,ref),side=crossed.map(x=>x/norm(crossed));
-        profile=makePolygon([point(0,0,side),point(0,R,side),
-            ...(d.mode==="counterseat"?[point(cylindricalDepth,R,side)]:[]),
-            point(depth,r,side),point(depth,0,side)]);
-        cutter=revolution(profile,c,axis,360);
-      }
-      candidate=shape.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope);
-      const m=read(candidate),removed=Math.abs(measureVolume(shape))-m.volume;
-      const expected=Math.PI*((d.mode==="counterbore"?depth:cylindricalDepth)*(R*R-r*r)
-          +coneDepth*((R*R+R*r+r*r)/3-r*r));
-      if(m.bodies.length!==bodies.length||Math.abs(removed-expected)>Math.max(1e-6,expected*1e-5))throw Error("Finish intersects another void or exterior wall, or changes body connectivity.");
-      const circle=(x,radius,h)=>x.kind==="CIRCLE"&&Math.abs(x.radius-radius)<1e-6&&x.center&&norm(sub(x.center,c.map((v,i)=>v+h*axis[i])))<1e-6;
-      if(!m.edges.some(x=>x.closed&&circle(x,R,0)))throw Error("Requested analytic lip could not be verified.");
-      if(d.mode==="counterseat"){
-        // OCCT may split the lower circle at the independent cone/cylinder seams.
-        // Require a shared full circle or a topologically closed set of native arcs.
-        const contains=(f,k)=>f.wires?.some(w=>w.complete&&w.edges.includes(k));
-        const sharedRing=(a,b,radius,h)=>{
-          const arcs=m.edges.filter(x=>circle(x,radius,h)&&contains(a,x.key)&&contains(b,x.key));
-          if(Math.abs(arcs.reduce((sum,x)=>sum+x.length,0)-2*Math.PI*radius)>1e-6)return false;
-          if(arcs.length===1)return arcs[0].closed;
-          const ends=new Map();
-          for(const arc of arcs){
-            if(arc.closed||arc.tips.length!==2)return false;
-            for(const t of arc.tips)ends.set(t.id,(ends.get(t.id)??0)+1);
+      // Use sequential native cuts on an isolated candidate, never on the
+      // committed shape. Per-step removed volume catches cutter overlap,
+      // neighboring voids and exterior wall breaches even in late members.
+      for(const {r,R,axis,c,depth,cylindricalDepth,expected} of plans){
+        const point=(h,rr,side)=>c.map((x,i)=>x+h*axis[i]+rr*side[i]);
+        let cutter,candidate,profile;
+        try{
+          if(d.mode==="counterbore")cutter=makeCylinder(R,depth,c,axis);
+          else{
+            const ref=Math.abs(axis[0])<.9?[1,0,0]:[0,1,0],crossed=cross(axis,ref),side=crossed.map(x=>x/norm(crossed));
+            profile=makePolygon([point(0,0,side),point(0,R,side),
+                ...(d.mode==="counterseat"?[point(cylindricalDepth,R,side)]:[]),
+                point(depth,r,side),point(depth,0,side)]);
+            cutter=revolution(profile,c,axis,360);
           }
-          return [...ends.values()].every(n=>n===2);
-        };
-        const cylinders=m.faces.filter(f=>f.kind==="CYLINDRE");
-        if(!m.faces.some(f=>f.kind==="CONE"
-          &&cylinders.some(g=>Math.abs(g.radius-R)<1e-6&&sharedRing(f,g,R,cylindricalDepth))
-          &&cylinders.some(g=>Math.abs(g.radius-r)<1e-6&&sharedRing(f,g,r,depth))))
-          throw Error("Requested cylindrical recess and conical seat could not be verified.");
+          candidate=stock.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope,true);
+          const removed=Math.abs(measureVolume(stock))-Math.abs(measureVolume(candidate));
+          if(!Number.isFinite(removed)||Math.abs(removed-expected)>Math.max(1e-6,expected*1e-5))
+            throw Error("Finish intersects another void or exterior wall, or a previously selected finish.");
+          if(stock!==shape)stock.delete();
+          stock=candidate;candidate=null;
+        }finally{profile?.delete();cutter?.delete();candidate?.delete();}
       }
-      const result=candidate;candidate=null;return {s:result,m,depth};
-    }finally{profile?.delete();cutter?.delete();candidate?.delete();}
+      const m=read(stock);
+      if(m.bodies.length!==bodies.length)throw Error("Finish changes body connectivity.");
+      for(const plan of plans)verifyBorePlan(m,d,plan);
+      const result=stock;stock=shape;return {s:result,m,depth:plans[0].depth};
+    }finally{if(stock!==shape)stock.delete();}
   }
   function recessEdit(d){
     if(d.target!=="face"||d.edges.length!==1)throw Error("Select one rectangular, circular or equal-radius rounded-rectangle planar face.");

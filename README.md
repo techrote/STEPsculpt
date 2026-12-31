@@ -103,6 +103,8 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
+- `node tests/bore-batch.mjs` verifies atomic native bolt-pattern finishing, late overlap refusal, single undo and STEP roundtrip.
+- `node tests/bore-batch-browser.cjs <playwright-core directory> <Chromium executable> <fixture>` exercises the offline multi-select pattern, preview, undo, redo and export. Generate the fixture with `STEP_BATCH_FILE` while running the native test.
 - `node tests/section-face.mjs` verifies the exact tilted and translated bored-section plane, opposite signed native faces, stale/curved/unknown refusals and STEP reimport.
 - `node tests/section-face-browser.cjs <playwright-core directory> <Chromium executable>` tests physical planar-face picking, reference snapshot, signed offset, visual flip, unchanged STEP export and remesh invalidation offline.
 - `node tests/section.mjs` verifies actual OCCT section curve lengths, bored plate and compound sections, stale/invalid requests, empty section, remesh invariance and STEP reimport.
@@ -129,7 +131,11 @@ See [CAD finishing roadmap](docs/FINISHING-ROADMAP.md) and [qualification journa
 
 ### Bore finishing
 
-Pick one edge marked `bore Ø…` (the selected end determines direction).
+Pick 1–16 matching bore edges of equal diameter on one body (one opening
+per original bore; each selected end sets direction). Use Ctrl-click or
+multi-select for the bolt pattern. Preview shows all cuts at once; Apply
+commits one edit and Undo restores all. If a cut interferes with another
+finish, void or exterior wall, the entire batch is refused.
 **Counterbore** takes outside diameter and local axial depth. **Countersink**
 takes outside diameter and full included cone angle, displaying the derived
 depth on Preview. **Counterseat** takes outside diameter, straight recess depth

@@ -2,7 +2,7 @@ export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "co
 export interface FinishRequest {
   mode: FinishMode;
   target?: "edge" | "vertex" | "face";
-  /** Keys from the current committed Model. For vertex/face mode use vertex/face keys. */
+  /** Keys from current committed Model. For vertex/face mode use vertex/face keys. Bore modes accept 1–16 distinct, matching diameter openings of one exclusive body, one opening per original bore. */
   edges: readonly number[];
   /** Optional current committed model revision. Strongly recommended; preview has null revision. */
   revision?: number | null;

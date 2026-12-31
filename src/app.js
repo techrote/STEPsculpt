@@ -228,7 +228,12 @@ function ui(){
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
   if(state.mode==="recess"){const eligible=face&&n===1&&m?.faces.some(f=>state.chosen.has(f.key)&&(f.recess||f.circularRecess||f.roundedRecess));for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
-  if(boreMode(state.mode)){const eligible=state.target==="edge"&&n===1&&m?.edges.some(e=>state.chosen.has(e.key)&&e.bore);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
+  if(boreMode(state.mode)){
+    const picked=m?.edges.filter(e=>state.chosen.has(e.key))??[],first=picked[0];
+    const eligible=state.target==="edge"&&n>=1&&n<=16&&picked.length===n&&first?.bore&&
+      picked.every(e=>e.bore&&e.bodyKeys.length===1&&e.bodyKeys[0]===first.bodyKeys[0]&&Math.abs(e.radius-first.radius)<=1e-6);
+    for(const k of ["preview","apply"])$(k).disabled=b||!eligible;
+  }
   $("face-tools").hidden=!face;
   for(const [k,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["patch-boundary","patch"]])$(k).disabled=b||!m||!face||!scopedBoundary(kind).length;
   $("clearance").disabled=b||!m||n!==2||!!state.preview;
@@ -454,7 +459,7 @@ for(const m of modes)$(m).onclick=()=>{
   $("bore-depth-label").textContent=m==="counterseat"?"Straight recess (mm)":"Depth (mm)";
   $("bore-angle").hidden=$("bore-angle-label").hidden=!["countersink","counterseat"].includes(m);
   $("operation-options").hidden=boreMode(m)||m==="recess";
-  $("mode-help").textContent=m==="recess"?"Cut an inset pocket into one hole-free rectangular, circular or equal-radius rounded-rectangle planar face. Rounded border must be smaller than the corner radius. Retains an equal border and a flat floor; refuses breakthrough or hidden voids.":boreMode(m)?(m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select one straight bore opening.":"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  $("mode-help").textContent=m==="recess"?"Cut an inset pocket into one hole-free rectangular, circular or equal-radius rounded-rectangle planar face. Rounded border must be smaller than the corner radius. Retains an equal border and a flat floor; refuses breakthrough or hidden voids.":boreMode(m)?(m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select up to 16 matching bore openings on one body (one opening per bore).":"Select up to 16 marked straight bore openings of equal diameter on one body (one opening per bore). Each end determines its inward direction. All or none; preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
@@ -508,14 +513,14 @@ $("preview").onclick=()=>{
     for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
     faceHighlight.visible=false;
     const delta=model.volume-state.model.volume;
-    say("Preview only. "+(usedSize<data.size?"Size limited to "+usedSize.toFixed(3)+" mm. ":"")+
+    say("Preview only. "+(boreMode(data.mode)&&data.edges.length>1?data.edges.length+" bore openings. ":"")+(usedSize<data.size?"Size limited to "+usedSize.toFixed(3)+" mm. ":"")+
       (usedDepth!==undefined?"Depth: "+usedDepth.toFixed(3)+" mm. ":"")+"Volume change: "+(delta>0?"+":"")+delta.toFixed(4)+" mm³. Apply to commit.");
   });
 };
 $("apply").onclick=()=>act("Finishing CAD solid…",async()=>{
   const mode=state.mode;
   const data=editData(),{model,usedSize}=await send("edit",data);
-  display(model);say(mode[0].toUpperCase()+mode.slice(1)+" applied. CAD solid validated."+
+  display(model);say(mode[0].toUpperCase()+mode.slice(1)+" applied. "+(boreMode(mode)&&data.edges.length>1?data.edges.length+" bore openings. ":"")+"CAD solid validated." +
     (usedSize<data.size?" Size limited to "+usedSize.toFixed(3)+" mm.":""));
 });
 for(const k of ["undo","redo"])$(k).onclick=()=>act("Updating history…",async()=>{

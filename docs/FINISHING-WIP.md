@@ -688,3 +688,56 @@ compound `c1891b637ed930af195f3a4253bb767a177b87828ada1bd97b0c3002a57b10f7`.
 No dependency, kernel package or license change. Next: section
 thickness remains separate, or scoped region selection/measurement
 workflow with explicit native ownership.
+
+
+### 2026-12-31 — atomic matching bore pattern finishing
+
+Parent `cb9491c430f65adc10543d0b7e518edb7114d461`, tree `ba700927a9efe9d517cdf89f8ab1ae5a5dabb059`. Native Counterbore, Countersink and
+Counterseat now accept 1–16 distinct opening rims of equal original
+shaft diameter, belonging exclusively to one body, with one opening
+per original bore. The selected end defines each inward native axis.
+The 16-opening cap bounds a single edit. Mixed diameter, mixed body,
+duplicate, unknown, opposite end of the same shaft, stale revision and
+invalid depths are refused. This is explicit selection, not automatic
+fastener recognition or a thread catalogue.
+
+All plans reference the original committed revision. Successive native
+cuts are staged on an isolated candidate, each checked for native B-rep
+validity, unchanged original unselected bodies, same body count and
+expected analytic removed volume. Final native lip circles (and both
+Counterseat shoulder rings) are verified for every opening. A late
+overlap, nearby void or exterior wall breach discards all staged cuts;
+no partial commit or history entry is added. One successful preview,
+apply, undo or redo covers the entire chosen pattern. UI disables
+mixed diameters/bodies and reports the selected bore count in preview
+and commit. The kernel is authoritative for geometric refusal.
+
+Native OCCT WASM (Node 24.21.0; locked dependency manifest unchanged)
+passed **73/73** new batch assertions and **135/135** retained bore
+assertions in 6.685 seconds combined. Four Ø4 shafts in 6 mm stock,
+Ø8.2 Counterseat, 0.4 mm cylindrical recess + 90° included cone,
+2.5 mm total depth: 214.0179 mm³ removed, all four lip/shoulder/lower
+rings measured; independent second solid and mismatched central bore
+preserved. Both simple batch modes pass. Each of two neighboring lips
+passes separately; the overlapping pair refuses both preview and commit,
+with original shape, undo/redo and full STEP retained. A 17-opening
+pattern refuses; the 16-opening subset correctly commits in one
+transaction with a spare unmodified opening and exact undo. Successful
+edit/redo and full native STEP reimport preserve analytic geometry and
+volume. No pre-stepped or irregular hole support added.
+
+Actual DevRig Chrome 159.0.8154.113 and Playwright Core 1.66.1,
+offline file, headless software rendering, 1250×900: ordinary list
+multi-selection refused mismatched diameter and body, displayed four
+native seats on one preview, canceled unchanged, applied, undid/redid
+as one edit, exported and independently reimported full STEP to exact
+volume and unchanged independent body. Screenshot reviewed:
+`f639477db01245e01fc64980c6419a2ff51f7b8a78968c04f5b31b1f3fbe8ae0`. Zero page errors or HTTP requests. No human foreground
+or physical fitting claim.
+
+The build now canonicalizes template LF and gzip OS metadata (only the
+header byte; payload unchanged), addressing the earlier known Windows
+versus Linux metadata discrepancy. Two independent exact local builds
+were byte-identical, 10,914,497 bytes, SHA256 `ebfdd6591a2e07ebd11443892044a1075d46e5dfc79f12f29c1814603c8fad8a`.
+Actual cross-OS build equality has not been independently tested; no
+dependency/kernel/license change or unrelated project alteration.
