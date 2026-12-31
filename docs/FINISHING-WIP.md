@@ -478,3 +478,34 @@ also returned not_found. Browser qualification remains outstanding.
 
 Two locked standalone builds produced identical 10,897,776-byte HTML,
 SHA256 b001322f52670ebcb53c68529f12fdcddaab2d47360411353d88b6e9057d9819.
+
+### 2026-12-31 — offline browser qualification: measured patch to exported solid
+
+Exact parent c00b20dee1944b5d67d5f8713063a806ca759b81, standalone
+SHA256 b001322f52670ebcb53c68529f12fdcddaab2d47360411353d88b6e9057d9819.
+Pinned Playwright Core 1.56.1 and its official Chromium 141.0.7390.37
+headless shell (build 1194) successfully ran the extended
+`tests/clearance-browser.cjs` on the actual standalone file, offline at
+1250 × 900. The full Chromium binary's process-singleton socket is denied
+by this CloudPC; the official headless shell is supported and worked.
+
+Two independent 4 mm cubes with a 3 mm separation: coplanar supporting
+planes read zero, but finite clearance correctly reads 3 mm and shows
+the violet witness segment and distance. Actual viewport clicks,
+including Ctrl-click, selected the first cube's adjacent top/front faces;
+contact read zero (not penetration); patch perimeter selected exactly six
+edges, excluding the shared seam. The 0.25 mm chamfer preview removed
+0.7187 mm³ in its prediction while retaining the 128 mm³ stock metric
+and empty undo history. Dismissal left the solid untouched. Applying
+produced 36 CAD edges, two bodies, 127.2813 mm³ displayed. Exported STEP
+reimported as 127.2812 mm³ (one last displayed digit at a rounding tie);
+an independent direct OCCT session verified that the untouched second
+body retained 64 mm³ within 1e-6 mm³. Undo restored exact stock; redo
+restored the edited metric. Export/reopen preserved topology and volume
+to one displayed unit. Closed-shell perimeter was disabled; remeshing,
+selection changes, and model replacement invalidated prior witnesses.
+The complete augmented browser regression passed without page errors or
+HTTP requests. Both gap and chamfer-preview screenshots were inspected.
+
+No production source, dependency, licence, or standalone change. This is
+actual Chromium headless UI qualification, not Windows/device qualification.
