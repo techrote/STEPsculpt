@@ -31,7 +31,9 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    are analytic measurements of supporting geometry, not finite-face clearance.
    Select exactly two faces, edges or vertices and choose **Measure clearance**
    to query the native minimum distance between the actual trimmed entities,
-   with a closest-point pair in model coordinates. A zero gap includes contact;
+   with a closest-point pair in model coordinates and a violet witness line,
+   endpoint markers and gap label in the viewport. The markers are display-only
+   and disappear when selection, scope, preview or model changes. A zero gap includes contact or intersection;
    a witness pair is not a unique solution. Global selection can span bodies.
    For multi-solid STEP files choose a **Selection scope** by native body
    volume. Click, All, boundary transfer and chain extension then target only
@@ -94,6 +96,8 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
 - `node tests/clearance.mjs` checks native trimmed distances, witness coordinates, scope/revision guards, and untouched history/export.
+- `node tests/clearance-display.mjs` checks actual OCCT witness presentation, contact semantics, stale revisions and malformed receipts.
+- `node tests/clearance-browser.cjs <playwright-core directory> <Chromium executable>` checks native viewport witness, scope, patch perimeter and invalidation in the offline application.
 - `node tests/inspection.mjs` checks native analytic face/rim selection, dimensions, revision guards and synthetic printable tray/compound-solid round trips.
 - `node tests/rounded-recess.mjs` verifies native equal-radius rounded-rectangle pocket, complete analytic border and floor, unequal-radius/void/refusal, rotated/opposite faces and STEP history/export.
 - `node tests/circular-recess.mjs` tests native circular pockets, annular border and floor, rejected voids/holes, opposite/rotated faces, scope, and STEP history/export.

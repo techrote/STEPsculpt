@@ -6,7 +6,7 @@ import {LineSegments2} from "three/addons/lines/LineSegments2.js";
 import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 import {LineMaterial} from "three/addons/lines/LineMaterial.js";
 import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
-import {boundaryKeys,selectionFacts,inBody} from "./inspection.js";
+import {boundaryKeys,selectionFacts,inBody,clearanceDisplay} from "./inspection.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
 const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","recess"];
@@ -35,16 +35,54 @@ function emphasis(color,width,order){
   group.visible=false;return group;
 }
 const selected=emphasis("#ffca76",8,3);
+// A view-only overlay of native witness points; never attach to the CAD mesh,
+// pick candidates, or STL export. A contrasting outline remains visible over
+// both the highlighted selection and the solid.
+const clearanceLine=emphasis("#ed94ff",4,7);
+const clearanceEnds=new T.Group();
+for(const [color,size,order] of [["#090e13",14,9],["#ed94ff",8,10]]){
+  const points=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color,size,sizeAttenuation:false,depthTest:false,depthWrite:false}));
+  points.renderOrder=order;clearanceEnds.add(points);
+}
+clearanceEnds.visible=false;
+const clearanceLabel=$("clearance-label"),clearanceProjection=new T.Vector3();
+let clearanceCenter=null;
+function drawClearanceLabel(){
+  if(!clearanceCenter){clearanceLabel.hidden=true;return;}
+  clearanceProjection.fromArray(clearanceCenter).project(cam);
+  const {x,y,z}=clearanceProjection;
+  clearanceLabel.hidden=![x,y,z].every(Number.isFinite)||Math.abs(x)>1||Math.abs(y)>1||Math.abs(z)>1;
+  if(!clearanceLabel.hidden){
+    clearanceLabel.style.left=((x+1)*50)+"%";
+    clearanceLabel.style.top=((1-y)*50)+"%";
+  }
+}
+function clearClearance(){
+  $("clearance-facts").textContent="";
+  clearanceLine.visible=clearanceEnds.visible=false;clearanceCenter=null;
+  clearanceLabel.hidden=true;clearanceLabel.textContent="";
+}
+function showClearance(receipt){
+  const presentation=clearanceDisplay(receipt,state.model?.revision);
+  const segment=Float32Array.from(presentation.segment);
+  if(!segment.every(Number.isFinite))throw Error("Witness is outside display coordinate range.");
+  const coincident=segment[0]===segment[3]&&segment[1]===segment[4]&&segment[2]===segment[5];
+  geometry(clearanceLine,coincident?new Float32Array():segment);
+  for(const point of clearanceEnds.children)geometry(point,segment);
+  clearanceEnds.visible=true;clearanceCenter=presentation.center;
+  $("clearance-facts").textContent=presentation.text;
+  clearanceLabel.textContent=presentation.label;drawClearanceLabel();
+}
 const hover=emphasis("#85ffec",7,5);
 const marker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#b8e2ff",size:6,sizeAttenuation:false}));
 const pickedMarker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#ffca76",size:10,sizeAttenuation:false,depthTest:false}));
 pickedMarker.renderOrder=5;
 outline.renderOrder=1;selected.renderOrder=3;hover.renderOrder=4;
-scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker);
+scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker,clearanceLine,clearanceEnds);
 new ResizeObserver(()=>{
   renderer.setSize(view.clientWidth,view.clientHeight,false);cam.aspect=view.clientWidth/Math.max(1,view.clientHeight);cam.updateProjectionMatrix();
 }).observe(view);
-renderer.setAnimationLoop(()=>{orbit.update();renderer.render(scene,cam);});
+renderer.setAnimationLoop(()=>{orbit.update();renderer.render(scene,cam);drawClearanceLabel();});
 function geometry(obj,points){
   if(obj.userData.isEmphasis){
     obj.visible=points.length>0;if(!obj.visible)return;
@@ -129,7 +167,7 @@ function relist(){
   $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":"")+(g.recess?" · rectangular recess":g.circularRecess?" · circular recess":g.roundedRecess?" · rounded-rectangle recess":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
 }
 function refresh(){
-  $("clearance-facts").textContent="";
+  clearClearance();
   unpreview();
   const vertex=state.target==="vertex",face=state.target==="face",v=(state.model?.vertices??[]).filter(inScope);
   geometry(selected,vertex?new Float32Array():linePoints(face?new Set(boundaryKeys(state.model,state.chosen,"all")):state.chosen));
@@ -234,7 +272,7 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      $("clearance-facts").textContent="";state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      clearClearance();state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
       faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
@@ -304,10 +342,9 @@ for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":kind==="patch"?"patch perimeter":"inner rim")+" CAD edge(s).");
 };
 $("clearance").onclick=()=>act("Measuring native clearance…",async()=>{
-  $("clearance-facts").textContent="";
-  const {distance,points,solutions}=await send("measure",{revision:state.model.revision,target:state.target,keys:[...state.chosen],...(state.bodyKey===null?{}:{bodyKey:state.bodyKey})});
-  const fmt=n=>Number(n.toPrecision(8)).toString();
-  $("clearance-facts").textContent="Trimmed minimum: "+fmt(distance)+" mm · witness "+points.map(p=>"("+p.map(fmt).join(", ")+")").join(" → ")+(solutions>1?" · one of "+solutions+" returned witnesses":"");
+  clearClearance();
+  const receipt=await send("measure",{revision:state.model.revision,target:state.target,keys:[...state.chosen],...(state.bodyKey===null?{}:{bodyKey:state.bodyKey})});
+  showClearance(receipt);
   say("Native clearance measured. Solid unchanged.");
 });
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
@@ -319,7 +356,7 @@ for(const k of ["size","radius","angle","side","clamp","bore-depth","bore-angle"
 $("preview").onclick=()=>{
   if(state.preview){refresh();say("Preview dismissed. Solid unchanged.");return;}
   act("Building CAD preview.",async()=>{
-    const data=editData(),{model,usedSize,usedDepth}=await send("preview",data);drawModel(model);$("clearance-facts").textContent="";state.preview=true;updatePalette();
+    const data=editData(),{model,usedSize,usedDepth}=await send("preview",data);drawModel(model);clearClearance();state.preview=true;updatePalette();
     for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
     faceHighlight.visible=false;
     const delta=model.volume-state.model.volume;

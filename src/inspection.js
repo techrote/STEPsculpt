@@ -130,3 +130,24 @@ export function selectionFacts(model, chosen, target) {
   }
   return facts;
 }
+
+// This is a presentation of the kernel's native B-rep witness, not a new
+// distance calculation. Refuse a malformed or stale receipt before drawing.
+export function clearanceDisplay(receipt, revision) {
+  const {distance,points,solutions}=receipt??{};
+  if(receipt?.revision!==revision||!Number.isFinite(distance)||distance<0||
+    !Number.isInteger(solutions)||solutions<1||!Array.isArray(points)||points.length!==2||
+    !points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))
+    throw Error("Native clearance receipt is invalid or stale.");
+  const fmt=n=>Number(n.toPrecision(8)).toString();
+  const gap=fmt(distance)+" mm";
+  const center=points[0].map((n,i)=>n/2+points[1][i]/2);
+  return {
+    segment:points.flat(),
+    center,
+    label:gap+(distance===0?" · no positive gap":""),
+    text:"Trimmed minimum: "+gap+" · witness "+points.map(p=>"("+p.map(fmt).join(", ")+")").join(" → ")+
+      (solutions>1?" · one of "+solutions+" returned witnesses":"")+
+      (distance===0?" · zero includes contact or intersection; not penetration depth":"")
+  };
+}

@@ -456,3 +456,25 @@ Both exact locked offline builds yielded 10,896,126 bytes, SHA-256
 05dee72f9b627913f77504e33b17e2c65076f32fd261cca382597d171694cbd7.
 No added dependency. Browser GUI/Windows qualification not performed; cloud
 native-WASM checks do not certify the interactive UI.
+
+### 2026-12-31 — visible native clearance witness
+
+On parent 81275615f34dc74924423b551498cfdfbf9adaa6, actual finite
+clearance is now visible directly on the object: violet point markers,
+a segment and viewport distance label, derived only from the native
+closest-point pair. Zero distance displays contact/intersection rather
+than falsely showing penetration depth; multiple solutions remain explicit.
+Stale receipts, invalid coordinates and selection/scope/preview/model changes
+remove the witness. Rendering is separate from model geometry, picking,
+export and undo history; no geometry or dependency changes.
+
+Native tests: 27/27 clearance, 170/170 inspection, 26/26 witness
+presentation (actual OCCT disjoint and touching-box receipts, malformed
+controls, revision/remesh and history). The targeted offline browser
+regression was authored and syntax-checked; launch failed before any UI
+interaction because the cloud Chromium executable was missing
+(/usr/lib/chromium/chromium, exit 127). Two DevRig attachment attempts
+also returned not_found. Browser qualification remains outstanding.
+
+Two locked standalone builds produced identical 10,897,776-byte HTML,
+SHA256 b001322f52670ebcb53c68529f12fdcddaab2d47360411353d88b6e9057d9819.
