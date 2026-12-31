@@ -362,3 +362,35 @@ input, hardware FPS, or a general face offset implementation.
 Next: practical compound-body chain diagnostics or selection/usability
 improvements. Unequal/split corner radii, arbitrary irregular boundaries,
 existing holes or radius-consuming insets remain deliberately unsupported.
+
+## Supporting-geometry inspection
+
+Added analytic comparisons useful when inspecting wall thickness, parallel
+rails and bore alignment. OCCT plane origins and circle axis directions
+are exported with current native topology. Selection pair calculations
+report supporting-plane separation and coplanarity, supporting-line offset
+and collinearity, plus circle center distance, axial separation and axis
+offset when circle axes are parallel (coaxiality where applicable). These
+statements describe infinite supporting geometry, not finite clearance,
+material thickness or mating interference. Nonparallel pairs do not invent
+a separation. All inspection reads remain non-mutating; body scope,
+revision guards, native edits and history are unchanged.
+
+Native inspection passed 156 explicit checks plus analytic dimensions and
+STEP roundtrips, including 15 mm plane separation, 22 mm line offset,
+8 mm coaxial bore spacing, coplanar faces in distinct bodies, 10 mm plane
+separation across bodies, remesh retention and STEP reimport. Existing
+body-scope/chain suite passed 65 checks and session tests verified two
+independent sessions, distinct vertex finishes and concurrent STEP
+roundtrips. Two builds produced identical 10,891,199-byte standalone HTML,
+SHA256 0b2c7d8b7abb805bc3625ff06e15573ea3b0c8856dbddf7a333b19ce7edfa37e.
+Cloud Chromium launcher was present but its executable was absent, so
+qualification ran on DevRig installed Chrome instead (independent digest
+verification, headless offline, software WebGL). The complete
+tests/browser.cjs regression passed: two-face 15 mm supporting-plane
+measurement, two bore rims measuring 8 mm axial separation/zero axis
+offset, persistent pair selection after remesh, viewport picking, chain,
+chamfer/fillet/chamfillet/Flatillet, revision-safe preview and history,
+failure rollback, analytic STEP download/reimport, STL and Save App. No
+HTTP requests or page errors were recorded. This is automated browser
+qualification with synthetic stock, not human manual play.

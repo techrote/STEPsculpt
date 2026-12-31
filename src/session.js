@@ -191,6 +191,9 @@ export async function createStepSession(wasm){
             detail.radius=circle.Radius();
             const center=circle.Location();
             try{detail.center=[center.X(),center.Y(),center.Z()];}finally{center.delete();}
+            const axis=circle.Axis();let direction;
+            try{direction=axis.Direction();detail.axis=[direction.X(),direction.Y(),direction.Z()];}
+            finally{direction?.delete();axis.delete();}
           }finally{circle.delete();}
         }catch{/* Preserve the ordinary edge even if analytic radius extraction fails. */}
         info.set(edge.hashCode,detail);
@@ -218,6 +221,11 @@ export async function createStepSession(wasm){
           }finally{outer.delete();}
           if(detail.kind==="PLANE"){
             const n=f.normalAt();try{detail.normal=n.toTuple();}finally{n.delete();}
+            // Native supporting-plane origin, not a triangle centroid or face bounds.
+            const surface=f.surface;let plane,origin;
+            try{plane=surface.wrapped.Plane();origin=plane.Location();detail.planeOrigin=[origin.X(),origin.Y(),origin.Z()];}
+            catch{/* Preserve other face inspection when plane-origin extraction is unavailable. */}
+            finally{origin?.delete();plane?.delete();surface.delete();}
           }else if(detail.kind==="CYLINDRE"){
             const surface=f.surface;let cylinder;
             try{cylinder=surface.wrapped.Cylinder();detail.radius=cylinder.Radius();}

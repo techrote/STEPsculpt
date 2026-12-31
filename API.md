@@ -58,10 +58,10 @@ Refresh your selection after geometry changes, and do not use preview
 keys for committed edits. The `faces` array maps each rendered face to its native topology:
 `start/count` are offsets/counts of index elements in `triangles`, not faces
 or vertex indices. Each face has a geometric type, analytic area, optional
-native planar normal or cylindrical radius, and separate outer/inner wire
+native planar normal and supporting-plane origin (`planeOrigin`) or cylindrical radius, and separate outer/inner wire
 edge-key sets. Wire membership is not promised in contour traversal order;
 incomplete wires are marked and not offered for boundary selection. Closed
-circular edges expose exact analytic radius and center, not an estimated
+circular edges expose exact analytic radius, center and supporting-axis direction (`axis`), not an estimated
 circle from tessellation. Unknown/singular metadata can be omitted. Face
 selection supports guarded rectangular, circular and equal-radius rounded-rectangle Recess; other finishes use complete wire edges.
 The `bodies` array records each native solid's model-local key, same-shape ID

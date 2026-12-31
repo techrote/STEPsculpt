@@ -24,14 +24,14 @@ export interface Edge {
   key: number; edgeId: number; start: number; count: number;
   bodyKeys: number[]; adjacentFaceCount: number; seam: boolean;
   kind?: string; length?: number; crease?: number; closed?: boolean;
-  radius?: number; center?: [number, number, number];
+  radius?: number; center?: [number, number, number]; axis?: [number, number, number];
   bore?: {diameter:number;depth:number;axis:[number,number,number];kind:"through"|"blind"};
   tips?: (Omit<Vertex,"key"|"bodyKeys"> & {dir: [number, number, number]})[];
 }
 export interface Face {
   key: number; faceId: number; start: number; count: number;
   bodyKeys: number[];
-  kind?: string; area?: number; normal?: [number,number,number]; radius?: number;
+  kind?: string; area?: number; normal?: [number,number,number]; planeOrigin?: [number,number,number]; radius?: number;
   roundedRecess?: {center:[number,number,number];width:number;height:number;u:[number,number,number];v:[number,number,number];radius:number};
   circularRecess?: {center:[number,number,number];radius:number};
   recess?: {center:[number,number,number];width:number;height:number;u:[number,number,number];v:[number,number,number]};

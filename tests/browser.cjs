@@ -101,7 +101,23 @@ const {chromium}=require(path.resolve(dep));
     const saved=path.join(await fs.mkdtemp(path.join(require("node:os").tmpdir(),"stepsculpt-app-")),"stepsculpt.html");
     await app.saveAs(saved);await page.goto(pathToFileURL(saved).href);
     await qs("#demo").click();await wait("Demo solid ready");
+    await qs("#select-face").click();
+    const parallelFaces=await qs("#edge-list option").evaluateAll(options=>options.filter(o=>o.textContent.includes("660.00 mm²")).map(o=>o.value));
+    assert.equal(parallelFaces.length,2);
+    await qs("#edge-list").selectOption(parallelFaces);
+    assert.match(await qs("#selection-facts").textContent(),/Supporting plane separation: 15 mm/);
+    assert.ok(await qs("#apply").isDisabled(),"measuring two faces does not enable geometry editing");
     await qs("#sample").click();await wait("Test plate ready");
+    await qs("#select-edge").click();
+    const rings=await qs("#edge-list option").evaluateAll(options=>options.filter(o=>o.textContent.includes("closed")&&o.textContent.includes("18.85 mm")).map(o=>o.value));
+    assert.equal(rings.length,2);
+    await qs("#edge-list").selectOption(rings);
+    assert.match(await qs("#selection-facts").textContent(),/Circle axial separation: 8 mm.*Circle axis offset: 0 mm.*Coaxial supporting circles/);
+    await qs("details").last().locator("summary").click();await qs("#detail").selectOption(".01");await wait("Display detail updated");
+    assert.equal(await qs("#count").textContent(),"2 selected");
+    assert.match(await qs("#selection-facts").textContent(),/Circle axis offset: 0 mm/);
+    await qs("details").last().locator("summary").click();
+    await qs("#clear").click();
     // Actual viewport ray cast onto a point well inside the analytic top face.
     await qs("#select-face").click();
     const top=await qs("#view canvas").evaluate(canvas=>{

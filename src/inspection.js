@@ -28,6 +28,13 @@ export function selectionFacts(model, chosen, target) {
   const fmt = n => Number(n.toFixed(4)).toLocaleString(undefined,{maximumFractionDigits:4});
   const size = (n, u) => fmt(n) + " " + u;
   const point = v => v.map(fmt).join(", ");
+  // Coordinate calculations use native analytic data in mm. For parallel tests,
+  // compare cross-product norm, not rounded display angles.
+  const dot=(a,b)=>a.reduce((sum,n,i)=>sum+n*b[i],0);
+  const sub=(a,b)=>a.map((n,i)=>n-b[i]);
+  const unit=v=>{const l=Math.hypot(...v);return v.map(n=>n/l);};
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const parallel=(a,b)=>Math.hypot(...cross(unit(a),unit(b)))<=1e-8;
   const facts = [];
   const selected=fits(target==="face"?model.faces:target==="vertex"?model.vertices:model.edges);
   const bodies=[...new Set(selected.flatMap(e=>e.bodyKeys??[]))].sort((a,b)=>a-b);
@@ -48,6 +55,11 @@ export function selectionFacts(model, chosen, target) {
       const [a,b] = faces.map(f=>f.normal);
       const cosine=a.reduce((s,x,i)=>s+x*b[i],0)/(Math.hypot(...a)*Math.hypot(...b));
       facts.push("Oriented normal angle: " + fmt(Math.acos(Math.max(-1,Math.min(1,cosine)))*180/Math.PI)+"°");
+      if(faces.every(f=>f.kind==="PLANE"&&f.planeOrigin)&&parallel(a,b)){
+        const distance=Math.abs(dot(sub(faces[1].planeOrigin,faces[0].planeOrigin),unit(a)));
+        facts.push("Supporting plane separation: "+size(distance,"mm"));
+        if(distance<=1e-6)facts.push("Coplanar supporting planes");
+      }
     }
   } else if (target === "vertex") {
     const verts = fits(model.vertices);
@@ -70,10 +82,25 @@ export function selectionFacts(model, chosen, target) {
       else if(e.closed)facts.push("Closed CAD ring");
       if(Number.isFinite(e.adjacentFaceCount))facts.push("Adjacent CAD faces: "+e.adjacentFaceCount);
     }
+    if(edges.length===2&&edges.every(e=>e.kind==="CIRCLE"&&e.center)){
+      const [a,b]=edges,delta=sub(b.center,a.center);
+      facts.push("Circle center distance: "+size(Math.hypot(...delta),"mm"));
+      if(a.axis&&b.axis&&parallel(a.axis,b.axis)){
+        const axis=unit(a.axis),axial=Math.abs(dot(delta,axis)),offset=Math.hypot(...cross(delta,axis));
+        facts.push("Circle axial separation: "+size(axial,"mm"),"Circle axis offset: "+size(offset,"mm"));
+        if(offset<=1e-6)facts.push("Coaxial supporting circles");
+      }
+    }
     if (edges.length===2 && edges.every(e=>e.kind==="LINE"&&e.tips?.length===2)) {
       const [a,b]=edges.map(e=>e.tips[0].dir);
       const cosine=Math.abs(a.reduce((s,x,i)=>s+x*b[i],0))/(Math.hypot(...a)*Math.hypot(...b));
       if(Number.isFinite(cosine)) facts.push("Acute line angle: "+fmt(Math.acos(Math.max(0,Math.min(1,cosine)))*180/Math.PI)+"°");
+      if(parallel(a,b)){
+        const delta=sub(edges[1].tips[0].point,edges[0].tips[0].point);
+        const offset=Math.hypot(...cross(delta,unit(a)));
+        facts.push("Supporting line offset: "+size(offset,"mm"));
+        if(offset<=1e-6)facts.push("Collinear supporting lines");
+      }
     }
   }
   return facts;

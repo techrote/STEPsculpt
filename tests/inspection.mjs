@@ -27,6 +27,16 @@ try{
   near(box.faces.reduce((n,f)=>n+f.area,0),2*(30*22+30*15+22*15));
   const first=box.faces[0],orthogonal=box.faces.find(f=>f.normal.reduce((n,x,i)=>n+x*first.normal[i],0)===0);
   ok(selectionFacts(box,new Set([first.key,orthogonal.key]),"face").some(x=>x.includes("90°")));
+  ok(!selectionFacts(box,new Set([first.key,orthogonal.key]),"face").some(x=>x.includes("separation")));
+  ok(box.faces.every(f=>f.planeOrigin?.length===3));
+  const planes=box.faces.filter(f=>Math.abs(f.normal[2])>.99);
+  eq(planes.length,2);
+  const thickness=m=>selectionFacts(m,new Set(m.faces.filter(f=>Math.abs(f.normal?.[2]??0)>.99).map(f=>f.key)),"face");
+  ok(thickness(box).includes("Supporting plane separation: 15 mm"));
+  const lines=box.edges.filter(e=>e.kind==="LINE"&&Math.abs(e.tips[0].dir[0])>.99);
+  const a=lines.find(e=>e.tips[0].point[1]===0&&e.tips[0].point[2]===0);
+  const b=lines.find(e=>e.tips[0].point[1]===22&&e.tips[0].point[2]===0);
+  ok(selectionFacts(box,new Set([a.key,b.key]),"edge").includes("Supporting line offset: 22 mm"));
   const [v0,v1]=[box.vertices.find(v=>v.point.every(n=>n===0)),box.vertices.find(v=>v.point[0]===30&&v.point[1]===0&&v.point[2]===0)];
   ok(selectionFacts(box,new Set([v0.key,v1.key]),"vertex").some(x=>x==="Point distance: 30 mm"));
   const plate=(await c.execute("sample")).model;
@@ -40,9 +50,22 @@ try{
   const circle=plate.edges.find(e=>e.key===rim);
   eq(circle.kind,"CIRCLE"); eq(circle.closed,true); near(circle.radius,3); near(circle.length,6*Math.PI);
   ok(selectionFacts(plate,new Set([rim]),"edge").includes("Diameter: 6 mm"));
+  const rimPair=plate.edges.filter(e=>e.closed&&e.kind==="CIRCLE");
+  eq(rimPair.length,2);ok(rimPair.every(e=>e.axis?.length===3));
+  const ringFacts=m=>selectionFacts(m,new Set(m.edges.filter(e=>e.closed&&e.kind==="CIRCLE").map(e=>e.key)),"edge");
+  for(const expected of ["Circle center distance: 8 mm","Circle axial separation: 8 mm","Circle axis offset: 0 mm","Coaxial supporting circles"])ok(ringFacts(plate).includes(expected),expected);
+  const detailPlate=(await c.execute("remesh",{tolerance:.15})).model;
+  ok(detailPlate.revision>plate.revision);assert.deepEqual(ringFacts(detailPlate),ringFacts(plate));checks++;
+  const exportedPlate=(await c.execute("export")).file;
+  const importedPlate=(await c.execute("open",{file:await exportedPlate.arrayBuffer()})).model;
+  assert.deepEqual(ringFacts(importedPlate),ringFacts(plate));checks++;
+  // New open has its own revision and order; select the native plate again for edits.
+  const plateEdit=(await c.execute("sample")).model;
+  const capEdit=plateEdit.faces.find(f=>f.kind==="PLANE"&&f.normal[2]===1&&f.wires.some(w=>!w.outer));
+  const [rimEdit]=boundaryKeys(plateEdit,new Set([capEdit.key]),"inner");
   const wall=plate.faces.find(f=>f.kind==="CYLINDRE");near(wall.radius,3);near(wall.area,48*Math.PI);
-  await assert.rejects(c.execute("edit",{mode:"chamfer",target:"face",edges:[cap.key],size:.5,revision:plate.revision}),/not faces/);checks++;
-  const data={mode:"chamfer",target:"edge",edges:[rim],size:.5,revision:plate.revision};
+  await assert.rejects(c.execute("edit",{mode:"chamfer",target:"face",edges:[capEdit.key],size:.5,revision:plateEdit.revision}),/not faces/);checks++;
+  const data={mode:"chamfer",target:"edge",edges:[rimEdit],size:.5,revision:plateEdit.revision};
   const candidate=(await c.execute("preview",data)).model;eq(candidate.revision,null);ok(candidate.volume<plate.volume);
   await assert.rejects(c.execute("edit",{...data,revision:candidate.revision}),/stale/);checks++;
   const done=(await c.execute("edit",data)).model;
@@ -66,6 +89,13 @@ try{
     const multi=(await c.execute("open",{file:bytes})).model;
     near(multi.volume,40*30*8-34*24*6-2*Math.PI*4+1000);
     groupProof(multi);
+    // Coplanar adjacent bodies are not a nonzero gap, and body ownership stays clear.
+    const bottoms=multi.faces.filter(f=>f.kind==="PLANE"&&f.normal[2]<-.99&&Math.abs(f.planeOrigin[2])<1e-6);
+    eq(bottoms.length,2);
+    ok(selectionFacts(multi,new Set(bottoms.map(f=>f.key)),"face").includes("Coplanar supporting planes"));
+    // Opposite planes on different bodies are still measured as planes, never inferred as wall thickness.
+    const looseTop=multi.faces.find(f=>f.kind==="PLANE"&&f.normal[2]>.99&&Math.abs(f.planeOrigin[2]-10)<1e-6);
+    ok(selectionFacts(multi,new Set([bottoms[0].key,looseTop.key]),"face").includes("Supporting plane separation: 10 mm"));
     const cap=multi.faces.find(f=>f.kind==="PLANE"&&f.normal[2]===1&&f.wires?.some(w=>!w.outer&&w.edges.some(k=>multi.edges.find(e=>e.key===k)?.radius===2)));
     ok(cap,"tray bore has its own inner rim");
     const keys=boundaryKeys(multi,new Set([cap.key]),"inner");eq(keys.length,1);

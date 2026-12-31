@@ -19,7 +19,11 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    edges, or **Outer boundary** to select its perimeter. Face mode never
    edits a solid directly. The selection inspector displays analytic edge
    lengths and circle radii/diameters, exact vertex-to-vertex distances, and
-   acute line or oriented planar-normal angles for matching pairs.
+   acute line or oriented planar-normal angles for matching pairs. Matching
+   parallel planes report supporting-plane separation; parallel lines report
+   supporting-line offset; pairs of circular edges report center spacing and,
+   for parallel axes, axial separation, axis offset and coaxiality. These
+   are analytic measurements of supporting geometry, not finite-face clearance.
    For multi-solid STEP files choose a **Selection scope** by native body
    volume. Click, All, boundary transfer and chain extension then target only
    that body's exclusive edges, vertices and faces. All parts remain visible;
