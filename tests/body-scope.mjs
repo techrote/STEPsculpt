@@ -65,6 +65,30 @@ try {
     equal(detail.bodies.map(x=>x.id).sort(),old.bodies.map(x=>x.id).sort());
     const dRim=detail.edges.find(x=>x.edgeId===rim.edgeId);
     ok(dRim&&inBody(dRim,detail.bodies.find(x=>x.id===a.id).key));
+    // Real B-rep topology, with an explicitly isolated one-edge graph so the
+    // native rectangular corner's three-way fork cannot obscure reach proof.
+    const scope=detail.bodies.find(x=>x.id===a.id).key;
+    const nativeEdge=detail.edges.find(e=>inBody(e,scope)&&e.kind==="LINE"&&e.tips?.length===2&&e.length>1&&e.tips.every(t=>t.point.every(Number.isFinite)));
+    ok(nativeEdge);
+    const vtx=detail.vertices.find(v=>v.id===nativeEdge.tips[0].id);
+    const far=detail.vertices.find(v=>v.id===nativeEdge.tips[1].id);
+    ok(vtx&&far&&vtx.key!==far.key);
+    const blocked=traceVertexChainDetailed([nativeEdge],detail.vertices,vtx.key,{reach:nativeEdge.length-.01});
+    equal(blocked.keys,[vtx.key]);equal(blocked.stops[0].reason,"reach");
+    equal(traceVertexChainDetailed([nativeEdge],detail.vertices,vtx.key,{reach:nativeEdge.length}).keys,[vtx.key,far.key]);
+    const cornerEdit={mode:"chamfer",target:"vertex",size:.2,bodyKey:scope,revision:detail.revision};
+    const cut=(await c.execute("preview",{...cornerEdit,edges:blocked.keys})).model;
+    near(cut.volume,(await c.execute("preview",{...cornerEdit,edges:[vtx.key]})).model.volume);
+    const committed=(await c.execute("edit",{...cornerEdit,edges:blocked.keys})).model;
+    near(committed.volume,cut.volume);equal(committed.undo,1);
+    const restored=(await c.execute("undo")).model;near(restored.volume,detail.volume);
+    const remodeled=(await c.execute("remesh",{tolerance:.04})).model;
+    near(remodeled.volume,detail.volume);
+    const e2=remodeled.edges.find(e=>e.edgeId===nativeEdge.edgeId);
+    ok(e2&&inBody(e2,remodeled.bodies.find(x=>x.id===a.id).key));
+    const v2=remodeled.vertices.find(v=>v.id===e2.tips[0].id);
+    equal(traceVertexChainDetailed([e2],remodeled.vertices,v2.key,{reach:e2.length-.01}).keys,[v2.key]);
+
   }finally{for(const s of [multi,bored,loose,drill,blank])s.delete();}
   // A deliberate overlapping compound: a three-edge corner cut on the large
   // stock would also cut a small separate solid crossing the selected corner.

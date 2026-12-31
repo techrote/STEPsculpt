@@ -92,7 +92,13 @@ Branches may follow the unique straightest edge if the branch option is off,
 but equal tangents, parametric seams, and undirected vertex forks never pick
 an arbitrary continuation. A vertex with two possible directions and
 one-direction mode must be resolved by choosing a seed edge. Closed analytic
-rings do not need to extend; a detected closed loop stops at its seed.
+rings do not need to extend; a detected closed loop stops when a selected
+vertex is reached again. For vertex tracing, reach is the accumulated
+native edge length from the selected vertex in each direction, including
+the whole first edge. The edge limit is shared across both directions,
+including any closing edge. A limit or reach refusal does not add the
+rejected edge's far vertex. For edge tracing, the selected seed edge is
+retained and reach starts at its midpoint.
 The original array-returning helpers remain available.
 
 An invalid import or edit rejects without replacing the current solid or

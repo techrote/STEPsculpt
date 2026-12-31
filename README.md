@@ -12,7 +12,9 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    the selection; Ctrl/Cmd+click adds; Shift+click removes; Alt+click traces
    a chain. **Extend chain** also works from list selections. Set the
    minimum crease, maximum turn, edge count, reach, branch handling and
-   one-way/two-way tracing as needed. X-ray can pick edges/vertices through the
+   one-way/two-way tracing as needed. Vertex reach starts at the selected
+   vertex (whole native edges only), and both directions share one edge
+   limit. X-ray can pick edges/vertices through the
    solid; face picks are always the frontmost visible face.
    **Faces** shows actual surface type, area and native boundary wires. Pick a
    top face around a bore, then choose **Inner rims** to select only its hole

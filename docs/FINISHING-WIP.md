@@ -394,3 +394,41 @@ chamfer/fillet/chamfillet/Flatillet, revision-safe preview and history,
 failure rollback, analytic STEP download/reimport, STL and Save App. No
 HTTP requests or page errors were recorded. This is automated browser
 qualification with synthetic stock, not human manual play.
+
+## 2026-12-31 13:01 — exact vertex-chain reach and shared edge budget
+
+Base 73312cb1ab39a791eecd8566057eafe29cb8f033. Vertex extension previously
+delegated each direction to the edge-seeded tracer: the first whole edge
+was automatically included and its length was halved for reach, with each
+arm receiving a separate edge limit and the selected vertex count capped
+after traversal. Reproduced on the stock helper: a 6 mm first edge with
+reach 5.99 mm erroneously selects its far vertex. This can unintentionally
+extend a subsequent vertex finish to another corner.
+
+Vertex tracing now starts accumulated native path length at the selected
+vertex, tests the whole first/next edge before admitting its far endpoint,
+and shares a single visited-edge budget across both directions. Cycles stop
+when they return to an already selected vertex; a closing edge counts
+toward the budget without duplicating a vertex. Branch and equal-tangent
+refusals, seam and crease exclusions retain the same candidate ranking;
+invalid/unmapped endpoints refuse rather than jumping across topology.
+Edge-seeded selection retains its existing midpoint convention and seed.
+The existing UI chain-diagnostic display uses the same reasons.
+
+34 pure controls passed (including existing edge convention; exact stock
+failure reproduced). The native body-scope suite passed 77 assertions
+(previously 65): synthetic bored solid with separate boss, actual B-rep
+line and vertex IDs, explicitly isolated one-edge graph for threshold
+proof, denied reach selects only original vertex; native preview, commit,
+undo, supported remesh and identity retention agree. The native kernel
+and concurrent two-session/STEP-roundtrip suites also passed. This is
+actual OCCT WASM under Node 24.24.0, not a Windows/Desktop or human GUI
+claim. Cloud Chromium launcher is present but its actual executable is
+absent; no DevRig foreground/GPU access or browser qualification was
+attempted.
+
+Two independent builds using the exact npm lockfile produced identical
+standalone output. The digest and file size are recorded below after the
+final build. No engine geometry changes or new dependencies.
+
+Final standalone: 10891993 bytes; SHA256 eb70f7890b7341dc904b366a3c695bc543a16ae0e815389f5a63ea7bf0819781; duplicate build identical.
