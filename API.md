@@ -76,7 +76,7 @@ even if it preserves its dimensions. The full model remains visible and
 exported; this does not preserve arbitrary STEP assembly product names or
 define persistent part identifiers. Edge `seam` is detected using the
 native two-pcurve seam test on adjacent faces; a `closed` circular rim is
-different and has its own analytic radius.
+different and has its own analytic radius. The UI patch-perimeter helper in src/inspection.js uses only complete native wire incidence: one selected incident face exposes an edge, two cancel it, and single-face parametric seams are omitted. Shared solid ownership, unsupported/non-manifold incidence, incomplete wires or unknown face keys refuse the entire selection. The whole closed shell has no exposed perimeter. It never welds coincident but independent native edges.
 The remesh operation changes revision but retains native shape identities
 for the unchanged geometry; edits and STEP reload may not. Render data is
 not a substitute for the B-rep: the geometry in an exported STEP file comes

@@ -73,7 +73,7 @@ function ui(){
   if(state.mode==="recess"){const eligible=face&&n===1&&m?.faces.some(f=>state.chosen.has(f.key)&&(f.recess||f.circularRecess||f.roundedRecess));for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   if(boreMode(state.mode)){const eligible=state.target==="edge"&&n===1&&m?.edges.some(e=>state.chosen.has(e.key)&&e.bore);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   $("face-tools").hidden=!face;
-  for(const k of ["outer-boundary","inner-boundary"])$(k).disabled=b||!m||!face||!scopedBoundary(k.startsWith("outer")?"outer":"inner").length;
+  for(const [k,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["patch-boundary","patch"]])$(k).disabled=b||!m||!face||!scopedBoundary(kind).length;
   $("selection-facts").textContent=selectionFacts(m,state.chosen,state.target).join(" · ");
   $("mode-help").hidden=face&&state.mode!=="recess";
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
@@ -295,11 +295,11 @@ for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
   for(const k of ["edge","vertex","face"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
   relist();$(t==="face"?"recess":(state.mode==="recess"||state.mode==="flatillet"&&t!=="vertex"||boreMode(state.mode)&&t!=="edge")?"chamfer":state.mode).click();
 };
-for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$(id).onclick=()=>{
+for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["patch-boundary","patch"]])$(id).onclick=()=>{
   const keys=scopedBoundary(kind);
   if(!keys.length)return;
   $("select-edge").click();state.chosen=new Set(keys);refresh();
-  say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":"inner rim")+" CAD edge(s).");
+  say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":kind==="patch"?"patch perimeter":"inner rim")+" CAD edge(s).");
 };
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
   angle:Number($(["countersink","counterseat"].includes(state.mode)?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&state.mode!=="recess"&&$("clamp").checked};}

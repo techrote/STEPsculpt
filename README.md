@@ -16,8 +16,11 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    vertex (whole native edges only), and both directions share one edge
    limit. X-ray can pick edges/vertices through the
    solid; face picks are always the frontmost visible face.
-   **Faces** shows actual surface type, area and native boundary wires. Pick a
-   top face around a bore, then choose **Inner rims** to select only its hole
+   **Faces** shows actual surface type, area and native boundary wires. Select
+   several adjoining faces and choose **Patch perimeter** to select exposed
+   outer and hole edges, omitting internal shared edges and parametric seams;
+   preview a finish before committing. For a single top face around a bore,
+   choose **Inner rims** to select only its hole
    edges, or **Outer boundary** to select its perimeter. Face mode never
    edits a solid directly. The selection inspector displays analytic edge
    lengths and circle radii/diameters, exact vertex-to-vertex distances, and

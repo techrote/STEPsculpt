@@ -8,6 +8,31 @@ export function inBody(entity,bodyKey){
 }
 export function boundaryKeys(model, chosen, kind) {
   if(!model || !chosen.size)return [];
+  if (kind === "patch") {
+    const byKey=new Map(model.edges.map(e=>[e.key,e])), counts=new Map();
+    const faces=model.faces.filter(f=>chosen.has(f.key));
+    if(faces.length!==chosen.size)return [];
+    for(const face of faces){
+      if(!face.wires?.length)return [];
+      const local=new Set();
+      for(const wire of face.wires){
+        if(!wire.complete)return [];
+        for(const key of wire.edges){
+          const edge=byKey.get(key);
+          if(!edge||local.has(key)||edge.bodyKeys?.length!==1||
+            face.bodyKeys?.length!==1||edge.bodyKeys[0]!==face.bodyKeys[0])return [];
+          local.add(key);
+          // A native parametric seam has one incident face and is not a
+          // geometric perimeter. Other seam configurations are ambiguous.
+          if(edge.seam){if(edge.adjacentFaceCount!==1)return [];continue;}
+          if(edge.adjacentFaceCount!==2)return [];
+          counts.set(key,(counts.get(key)??0)+1);
+        }
+      }
+    }
+    if([...counts.values()].some(n=>n>2))return [];
+    return [...counts].filter(([,count])=>count===1).map(([key])=>key);
+  }
   const valid = new Set(model.edges.map(e => e.key)), found = new Set();
   for (const face of model.faces.filter(f => chosen.has(f.key))) {
     if (!face.wires) return [];

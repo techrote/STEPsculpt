@@ -28,6 +28,26 @@ try{
   const first=box.faces[0],orthogonal=box.faces.find(f=>f.normal.reduce((n,x,i)=>n+x*first.normal[i],0)===0);
   ok(selectionFacts(box,new Set([first.key,orthogonal.key]),"face").some(x=>x.includes("90°")));
   ok(!selectionFacts(box,new Set([first.key,orthogonal.key]),"face").some(x=>x.includes("separation")));
+  // A native two-face patch shares one edge. Only its six exposed edges
+  // should be selected, not the internal edge between the faces.
+  const patch=new Set([first.key,orthogonal.key]);
+  const shared=first.wires[0].edges.filter(k=>orthogonal.wires[0].edges.includes(k));
+  eq(shared.length,1);
+  const perimeter=boundaryKeys(box,patch,"patch");
+  eq(perimeter.length,6);ok(!perimeter.includes(shared[0]));
+  eq(boundaryKeys(box,new Set(box.faces.map(f=>f.key)),"patch").length,0);
+  eq(boundaryKeys(box,new Set([first.key,99999]),"patch").length,0);
+  eq(boundaryKeys({...box,edges:box.edges.map(e=>e.key===perimeter[0]?{...e,adjacentFaceCount:3}:e)},patch,"patch").length,0);
+  eq(boundaryKeys({...box,faces:box.faces.map(f=>f.key===first.key?{...f,wires:[{...f.wires[0],complete:false}]}:f)},patch,"patch").length,0);
+  const patchFinish={mode:"chamfer",target:"edge",edges:perimeter,size:.2,revision:box.revision};
+  const patchPreview=(await c.execute("preview",patchFinish)).model;
+  eq(patchPreview.revision,null);ok(patchPreview.volume<box.volume);
+  const patchDone=(await c.execute("edit",patchFinish)).model;
+  near(patchDone.volume,patchPreview.volume);eq(patchDone.undo,1);
+  const patchFile=(await c.execute("export")).file;
+  const patchImported=(await c.execute("open",{file:await patchFile.arrayBuffer()})).model;
+  near(patchImported.volume,patchDone.volume);
+
   ok(box.faces.every(f=>f.planeOrigin?.length===3));
   const planes=box.faces.filter(f=>Math.abs(f.normal[2])>.99);
   eq(planes.length,2);
@@ -64,6 +84,15 @@ try{
   const capEdit=plateEdit.faces.find(f=>f.kind==="PLANE"&&f.normal[2]===1&&f.wires.some(w=>!w.outer));
   const [rimEdit]=boundaryKeys(plateEdit,new Set([capEdit.key]),"inner");
   const wall=plate.faces.find(f=>f.kind==="CYLINDRE");near(wall.radius,3);near(wall.area,48*Math.PI);
+  const wallPatch=boundaryKeys(plate,new Set([wall.key]),"patch");
+  eq(wallPatch.length,2);
+  ok(wallPatch.every(k=>plate.edges.some(e=>e.key===k&&e.closed&&!e.seam&&e.kind==="CIRCLE")));
+  const seam=plate.edges.find(e=>e.seam);ok(seam&&!wallPatch.includes(seam.key));
+  const wallNeighbours=plate.faces.filter(f=>f.wires.some(w=>w.edges.some(k=>wallPatch.includes(k))));
+  // Adding one cap removes its common bore rim, without losing the other.
+  const capPatch=boundaryKeys(plate,new Set([wall.key,wallNeighbours.find(f=>f.kind==="PLANE").key]),"patch");
+  eq(capPatch.filter(k=>wallPatch.includes(k)).length,1);
+
   await assert.rejects(c.execute("edit",{mode:"chamfer",target:"face",edges:[capEdit.key],size:.5,revision:plateEdit.revision}),/not faces/);checks++;
   const data={mode:"chamfer",target:"edge",edges:[rimEdit],size:.5,revision:plateEdit.revision};
   const candidate=(await c.execute("preview",data)).model;eq(candidate.revision,null);ok(candidate.volume<plate.volume);
