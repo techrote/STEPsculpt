@@ -509,3 +509,36 @@ HTTP requests. Both gap and chamfer-preview screenshots were inspected.
 
 No production source, dependency, licence, or standalone change. This is
 actual Chromium headless UI qualification, not Windows/device qualification.
+
+### 2026-12-31 — fixed orthographic and analytic face-normal inspection
+
+Parent `e3df7f041c17ccf54cfe4711903e18ad435ac46c`. Parallel camera views
+(+/- model axes and one selected native planar normal) keep their exact
+orientation during pan and zoom; the latter remains a snapshot after a
+selection change. Fit uses the shorter viewport dimension, clears residual
+OrbitControls damping, and preserves the chosen orthographic direction.
+Orthographic picking compares depths along the actual ray, rather than
+Euclidean distance from the central camera (which can incorrectly reject
+visible off-axis vertices). Perspective orbit remains unchanged. View-only
+state never travels to the native CAD session or alters an export/history.
+
+Pinned existing Playwright Core 1.56.1 and Chromium 141.0.7390.37 headless
+shell (1194), offline `file:` page, 1250x900 and 780x720: the new test
+clicked the physical center of all six exterior faces of a 12x8x4 mm box,
+selected a visible off-axis vertex and edge via actual viewport input,
+previewed/applied a native 0.25 mm chamfer and undid it, then selected and
+looked perpendicular to a 35-degree tilted plane (normal approximately
+[0.5736,0,0.8192]). Ordinary right-drag and wheel zoom followed by Fit
+restored the center pick; export directly reimported with one body, six
+faces and 384 mm³ within 1e-6. The tilted-face screenshot was visually
+inspected. No page errors or HTTP requests. Existing clearance/perimeter
+browser regression passed again on the exact final standalone (including
+perspective physical picks, native witnesses, edit history and STEP
+roundtrip). Native inspection (170 checks plus round trips), clearance
+(27), and clearance-presentation (26) passed. Full Chromium binary launch
+failed on the existing CloudPC process-singleton socket restriction;
+the pinned official headless shell succeeded without external access.
+Two independent `npm run build` outputs compared byte-for-byte identical:
+10,899,836 bytes, SHA256 `8e5da258f21c9928f641bc7ebbc5fbbae064297b5039a5ba2d0b0222b0c6e5d8`.
+No CAD kernel/dependency/license change. Section slicing and Windows
+interactive qualification are still open; no claim of native sectioning.

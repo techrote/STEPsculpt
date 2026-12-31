@@ -62,7 +62,13 @@ button, then open it in a current WebGL 2 browser. No server or installation.
 Vertex finishes are CAD operations, not EdgeCraft's literal mesh profiles.
 For angled bevels, preview because the reference face depends on the contour.
 Use **Fit**, solid/edge display, X-ray, theme, and adjustable picking to inspect
-small features. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo/redo, O opens, F frames.
+small features. The view selector offers six fixed orthographic axes with
+right-drag pan and wheel zoom. **Normal to face** aligns a parallel view to
+one selected native planar face (not a curved face or mesh triangle); the
+orientation is retained as a view snapshot, rather than tracking later
+selections. **Perspective** returns to free orbit. Views, pan, zoom and
+Fit are inspection-only; they never change STEP geometry, export or undo.
+Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo/redo, O opens, F frames.
 **Save app** downloads a clean offline copy without the current part.
 **Appearance** sets independent interface and viewport palettes. Hover or focus
 the question marks for parameter explanations.
@@ -97,6 +103,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
   hole chamfer, corner cutoff, and Flatillet.
 - `node tests/clearance.mjs` checks native trimmed distances, witness coordinates, scope/revision guards, and untouched history/export.
 - `node tests/clearance-display.mjs` checks actual OCCT witness presentation, contact semantics, stale revisions and malformed receipts.
+- `node tests/orthographic-browser.cjs <playwright-core directory> <Chromium executable>` exercises all axis views, physical edge/vertex picking, native chamfer and an inclined planar normal in the offline application.
 - `node tests/clearance-browser.cjs <playwright-core directory> <Chromium executable>` checks native viewport witness, scope, patch perimeter and invalidation in the offline application.
 - `node tests/inspection.mjs` checks native analytic face/rim selection, dimensions, revision guards and synthetic printable tray/compound-solid round trips.
 - `node tests/rounded-recess.mjs` verifies native equal-radius rounded-rectangle pocket, complete analytic border and floor, unequal-radius/void/refusal, rotated/opposite faces and STEP history/export.

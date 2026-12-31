@@ -16,9 +16,42 @@ function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute(
 let renderer;
 try {renderer=new T.WebGLRenderer({antialias:true});}catch(e){say("This browser cannot start WebGL 2.",true);throw e;}
 renderer.setClearColor("#162028");renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));view.prepend(renderer.domElement);
-const scene=new T.Scene(),cam=new T.PerspectiveCamera(42,1,.01,100000);
+const scene=new T.Scene(),perspective=new T.PerspectiveCamera(42,1,.01,100000),orthographic=new T.OrthographicCamera(-1,1,1,-1,.01,100000);
+let cam=perspective,orbit,viewDirection=null,viewSpan=1;
 cam.up.set(0,0,1);cam.position.set(42,-55,44);
-const orbit=new OrbitControls(cam,renderer.domElement);orbit.enableDamping=true;
+function attachOrbit(target){
+  orbit?.dispose();orbit=new OrbitControls(cam,renderer.domElement);orbit.enableDamping=true;
+  orbit.enableRotate=cam===perspective;if(target)orbit.target.copy(target);orbit.update();
+}
+attachOrbit();
+// Exact axis/planar normal views are parallel projections; they remain fixed
+// while panning and zooming. All camera state is display-only.
+const axisViews={top:[0,0,1],bottom:[0,0,-1],front:[0,-1,0],back:[0,1,0],right:[1,0,0],left:[-1,0,0]};
+function viewUp(direction){return Math.abs(direction.z)>.999?new T.Vector3(0,1,0):new T.Vector3(0,0,1);}
+function faceViewNormal(){
+  if(state.target!=="face"||state.chosen.size!==1||state.preview)return null;
+  const f=state.model?.faces.find(f=>state.chosen.has(f.key));
+  return f?.kind==="PLANE"&&f.normal?.length===3&&f.normal.every(Number.isFinite)&&Math.hypot(...f.normal)>.99?new T.Vector3(...f.normal).normalize():null;
+}
+function projection(){
+  const aspect=view.clientWidth/Math.max(1,view.clientHeight);
+  if(cam===perspective)cam.aspect=aspect;
+  else{const half=viewSpan/2/Math.min(1,aspect);cam.left=-half*aspect;cam.right=half*aspect;cam.top=half;cam.bottom=-half;}
+  cam.updateProjectionMatrix();
+}
+function chooseView(kind,normal=null){
+  if(!state.model)return;
+  if(kind==="face"&&!normal)return;
+  const oldTarget=orbit.target.clone();
+  if(kind==="perspective"){
+    cam=perspective;viewDirection=null;attachOrbit(oldTarget);fit();
+  }else{
+    viewDirection=normal??new T.Vector3(...axisViews[kind]);cam=orthographic;
+    cam.up.copy(viewUp(viewDirection));cam.position.copy(oldTarget).addScaledVector(viewDirection,10);
+    attachOrbit(oldTarget);fit();
+  }
+  $("view-direction").value=kind;$("view-mode").textContent=kind==="perspective"?"Perspective · orbit":"Orthographic · pan and zoom";
+}
 scene.add(new T.HemisphereLight("#def1ff","#434130",2.4));
 const lamp=new T.DirectionalLight("#fff0cc",2.4);lamp.position.set(0,-5,7);scene.add(lamp);
 const solid=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:"#91abcd",roughness:.62,side:T.DoubleSide}));
@@ -80,7 +113,7 @@ pickedMarker.renderOrder=5;
 outline.renderOrder=1;selected.renderOrder=3;hover.renderOrder=4;
 scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker,clearanceLine,clearanceEnds);
 new ResizeObserver(()=>{
-  renderer.setSize(view.clientWidth,view.clientHeight,false);cam.aspect=view.clientWidth/Math.max(1,view.clientHeight);cam.updateProjectionMatrix();
+  renderer.setSize(view.clientWidth,view.clientHeight,false);projection();
 }).observe(view);
 renderer.setAnimationLoop(()=>{orbit.update();renderer.render(scene,cam);drawClearanceLabel();});
 function geometry(obj,points){
@@ -95,17 +128,21 @@ function geometry(obj,points){
 }
 function fit(){
   if(!state.model)return;
+  // Flush residual OrbitControls pan/rotation before resetting the frame.
+  // Otherwise damping can keep moving the target after an immediate Fit.
+  orbit.enableDamping=false;orbit.update();orbit.enableDamping=true;
   solid.geometry.computeBoundingSphere();
   const s=solid.geometry.boundingSphere,r=Math.max(.1,s.radius);
   orbit.target.copy(s.center);
-  cam.position.copy(s.center).add(new T.Vector3(1,-1.4,1).normalize().multiplyScalar(r*3.4));
-  cam.near=r*.001;cam.far=r*1000;cam.updateProjectionMatrix();orbit.update();
+  if(cam===perspective)cam.position.copy(s.center).add(new T.Vector3(1,-1.4,1).normalize().multiplyScalar(r*3.4));
+  else{viewSpan=r*2.3;cam.zoom=1;cam.position.copy(s.center).addScaledVector(viewDirection,r*3.4);}
+  cam.near=r*.001;cam.far=r*1000;projection();orbit.update();cam.updateMatrixWorld();
 }
 function ui(){
   const m=state.model,b=state.busy,n=state.chosen.size;
   for(const k of ["open","demo","sample"])$(k).disabled=b;
-  for(const k of ["save","frame","all","edge-list","stl","detail","body-filter"])$(k).disabled=b||!m;
-  $("clear").disabled=b||!n;
+  for(const k of ["save","frame","all","edge-list","stl","detail","body-filter","view-direction"])$(k).disabled=b||!m;
+  $("clear").disabled=b||!n;$("face-view").disabled=b||!faceViewNormal();
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
   if(state.mode==="recess"){const eligible=face&&n===1&&m?.faces.some(f=>state.chosen.has(f.key)&&(f.recess||f.circularRecess||f.roundedRecess));for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
@@ -190,7 +227,10 @@ function display(m,reframe=false){
   $("measure").textContent=s.map(n=>n.toFixed(2)).join(" × ")+" mm · "+m.area.toLocaleString(undefined,{maximumFractionDigits:2})+" mm² surface";
   $("drop").hidden=true;if(reframe)fit();refresh();
 }
-const a=new T.Vector3(),b=new T.Vector3(),pt=new T.Vector3(),cursor=new T.Vector2(),ray=new T.Raycaster();
+const a=new T.Vector3(),b=new T.Vector3(),pt=new T.Vector3(),cursor=new T.Vector2(),ray=new T.Raycaster(),depthVector=new T.Vector3();
+// Raycaster distances are along a parallel view ray in orthographic mode.
+// Euclidean distance from the central camera incorrectly occludes off-axis vertices.
+const pickDepth=p=>cam===perspective?p.distanceTo(cam.position):depthVector.copy(p).sub(ray.ray.origin).dot(ray.ray.direction);
 function pick(x,y){
   const m=state.model,vertex=state.target==="vertex",face=state.target==="face";if(!m||state.busy||state.preview||(!outline.visible&&!vertex&&!face))return null;
   const rect=renderer.domElement.getBoundingClientRect(),pts=m.lines;
@@ -206,7 +246,7 @@ function pick(x,y){
   let min=Math.max(2,Math.min(30,+$("pick-radius").value||8))**2, key=null, bestDepth=Infinity;
   if(vertex){
     for(const v of m.vertices.filter(inScope)){
-      pt.fromArray(v.point);const depth=pt.distanceTo(cam.position);a.copy(pt).project(cam);
+      pt.fromArray(v.point);const depth=pickDepth(pt);a.copy(pt).project(cam);
       if(Math.abs(a.z)>1||surface&&depth>surface.distance*1.02)continue;
       const d=(x-(a.x+1)*rect.width/2)**2+(y-(1-a.y)*rect.height/2)**2;
       if(d<=min&&(d<min-.01||depth<bestDepth)){min=d;bestDepth=depth;key=v.key;}
@@ -221,7 +261,7 @@ function pick(x,y){
     const t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/Math.max(1e-7,dx*dx+dy*dy)));
     const d=(x-ax-dx*t)**2+(y-ay-dy*t)**2;if(d>min+.01)continue;
     pt.set(pts[i]+(pts[i+3]-pts[i])*t,pts[i+1]+(pts[i+4]-pts[i+1])*t,pts[i+2]+(pts[i+5]-pts[i+2])*t);
-    const depth=pt.distanceTo(cam.position);
+    const depth=pickDepth(pt);
     if(surface&&depth>surface.distance*1.02)continue;
     if(d<min-.01||depth<bestDepth){min=d;key=g.key;bestDepth=depth;}
   }
@@ -374,6 +414,8 @@ for(const k of ["undo","redo"])$(k).onclick=()=>act("Updating history…",async(
   const {model}=await send(k);if(model)display(model);say(k==="undo"?"Previous solid restored.":"Edit restored.");
 });
 $("frame").onclick=fit;
+$("view-direction").onchange=()=>chooseView($("view-direction").value);
+$("face-view").onclick=()=>{const n=faceViewNormal();if(n)chooseView("face",n);};
 $("edge-toggle").onclick=()=>{outline.visible=!outline.visible;$("edge-toggle").setAttribute("aria-pressed",outline.visible);};
 function toggle(id,fn){$(id).onclick=()=>{const on=$(id).getAttribute("aria-pressed")!=="true";$(id).setAttribute("aria-pressed",on);fn(on);};}
 toggle("solid-toggle",on=>{solid.visible=on;});
