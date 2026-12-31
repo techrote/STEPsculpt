@@ -205,3 +205,32 @@ Next: deliberate combined cylindrical recess plus conical seat in one
 guarded transaction, with exact retained straight-bore depth and volume,
 or face-local recess/offset. Non-flat-bottom, interrupted, pre-stepped and
 threaded holes remain unsupported.
+
+
+### 2026-12-31 07:01 UTC - Combined cylindrical recess + conical seat
+Exact predecessor: 2dd6529e3e77bcf2e63896abe5ad353e7e96aca5.
+Counterseat now measures straight recess depth and included angle in one edit;
+a native revolved polygon cutter keeps the original cylindrical bore below the
+seat. Native shape validity, component count, untouched independent body
+identity, the analytic removed volume and shared full circular boundaries
+between the cylindrical recess, cone and retained bore are required.
+An important kernel detail: a transition circle may be split at mismatched
+surface seams; require shared circular arcs whose lengths sum to a complete
+circumference, with closed native endpoint incidence, rather than rejecting
+a legitimate analytic transition merely because it has two edge IDs.
+
+Native bore suite: 135 checks (previous 98), including through and flat-bottom
+blind, rotated blind, wrong body, stale revision, neighbor interference, invalid
+size/angle/depth, preview and atomic undo/redo with STEP export/reimport.
+Inspection 139 and body scope 65 checks, kernel and session suites also PASS.
+DevRig isolated installed Chrome headless offline: existing scope/through/blind
+tests and combined counterseat PASS; zero HTTP requests and page errors.
+Real UI preview of diameter 10 mm, 0.4 mm cylindrical recess and 90 degree
+included angle on diameter 6 mm, 3 mm deep blind hole reports total 2.400 mm
+and -66.1829 mm3. Screenshot inspected, both solids retained. Single undo
+restores stock, exported STEP reopens with identical reported volume. No
+human/GPU or arbitrary threaded, pre-stepped or irregular bore qualification.
+Two exact offline builds were byte-identical: 10,876,833 bytes, SHA256
+7651bf0e1eeb4edb85d17f06e28bd9486d811ce3e608bffad56030fe52e263a9.
+
+Next: guarded face-local recess / offset with select-and-preview controls.

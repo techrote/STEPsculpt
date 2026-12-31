@@ -23,6 +23,20 @@ try{
  const v=(await s.execute('preview',cs));near(v.usedDepth,2);near(u.volume-v.model.volume,Math.PI*2*((25+15+9)/3-9));ok(v.model.faces.some(f=>f.kind==='CONE'));
  const f=(await s.execute('edit',cs)).model;near(f.volume,v.model.volume);eq(f.undo,1);ok(f.bodies.some(b=>b.id===independent.id));
  const out=await s.execute('export');ok((await out.file.text()).includes('CONICAL_SURFACE'));const reopen=(await s.execute('open',{file:new Uint8Array(await out.file.arrayBuffer())})).model;near(reopen.volume,f.volume);eq(reopen.bodies.length,2);ok(reopen.faces.some(f=>f.kind==='CONE'));
+ // Combined recess + conical seat, at either end, with one transaction and exact stock loss.
+ const seatStock=await load(compound),seatRim=seatStock.edges.find(e=>e.bore&&e.center[2]<1&&e.center[0]<10);
+ const seat={revision:seatStock.revision,edges:[seatRim.key],mode:'counterseat',size:10,depth:1,angle:90,bodyKey:seatRim.bodyKeys[0]};
+ for(const invalid of [{depth:0},{depth:-.5},{depth:6},{angle:0},{angle:180},{size:18},{revision:seatStock.revision-1},{bodyKey:seatStock.bodies.find(b=>b.key!==seatRim.bodyKeys[0]).key}]){await assert.rejects(s.execute('edit',{...seat,...invalid}));checks++;}
+ const sp=await s.execute('preview',seat);near(sp.usedDepth,3);near(seatStock.volume-sp.model.volume,Math.PI*(16+2*((25+15+9)/3-9)));eq(sp.model.undo,0);
+ ok(sp.model.edges.some(e=>e.radius===5&&Math.abs(e.center?.[2]-1)<1e-6));
+ ok(sp.model.edges.some(e=>e.radius===3&&Math.abs(e.center?.[2]-3)<1e-6));
+ const sf=(await s.execute('edit',seat)).model;near(sf.volume,sp.model.volume);eq(sf.undo,1);eq(sf.bodies.length,2);
+ ok(sf.bodies.some(b=>b.id===seatStock.bodies.find(b=>b.key!==seatRim.bodyKeys[0]).id));
+ const su=(await s.execute('undo')).model;near(su.volume,seatStock.volume);eq(su.undo,0);
+ const sd=(await s.execute('redo')).model;near(sd.volume,sf.volume);
+ const sx=await s.execute('export'),st=await sx.file.text();ok(st.includes('CYLINDRICAL_SURFACE'));ok(st.includes('CONICAL_SURFACE'));
+ const sr=(await s.execute('open',{file:new Uint8Array(await sx.file.arrayBuffer())})).model;near(sr.volume,sf.volume);eq(sr.bodies.length,2);
+ ok(sr.edges.some(e=>e.radius===5&&Math.abs(e.center?.[2]-1)<1e-6));ok(sr.faces.some(f=>f.kind==='CONE'));
  const z=await load(compound),zr=z.edges.find(e=>e.bore&&e.center[2]>7&&e.center[0]<10), base={revision:z.revision,edges:[zr.key],mode:'counterbore',size:10,depth:2};
  for(const invalid of [{revision:z.revision-1},{edges:[boss.key]},{edges:[zr.key,zr.key]},{size:5},{depth:8},{size:18},{bodyKey:z.bodies.find(b=>b.key!==zr.bodyKeys[0]).key}]){await assert.rejects(s.execute('edit',{...base,...invalid}));checks++;}
  const after=(await s.execute('remesh',{tolerance:.15})).model;near(after.volume,z.volume);eq(after.undo,0);eq(after.bodies.length,2);
@@ -32,7 +46,7 @@ try{
  const a=82,depth=2/Math.tan(a*Math.PI/360),r=(await s.execute('edit',{revision:t.revision,edges:[tr.key],mode:'countersink',size:10,angle:a}));near(r.usedDepth,depth);near(t.volume-r.model.volume,Math.PI*depth*((25+15+9)/3-9));ok(r.model.faces.some(f=>f.kind==='CONE'));}finally{rotated.delete();rb.delete();rd.delete();}
  // Nearby-hole interference even though there is abundant stock around the lip.
  const nb=makeBox([0,0,0],[30,26,8]),nd=makeCylinder(3,10,[8,8,-1]),nblank=nb.cut(nd),closeDrill=makeCylinder(2,10,[14,8,-1]),nearby=nblank.cut(closeDrill);
- try{const n=await load(nearby),nr=n.edges.find(e=>e.bore&&e.center[0]<10&&e.center[2]>7);await assert.rejects(s.execute('edit',{revision:n.revision,edges:[nr.key],mode:'counterbore',size:10,depth:2}),/intersects/);checks++;}finally{nearby.delete();closeDrill.delete();nb.delete();nd.delete();nblank.delete();}
+ try{const n=await load(nearby),nr=n.edges.find(e=>e.bore&&e.center[0]<10&&e.center[2]>7);await assert.rejects(s.execute('edit',{revision:n.revision,edges:[nr.key],mode:'counterbore',size:10,depth:2}),/intersects/);checks++;await assert.rejects(s.execute('edit',{revision:n.revision,edges:[nr.key],mode:'counterseat',size:10,depth:.4,angle:90}),/intersects/);checks++;}finally{nearby.delete();closeDrill.delete();nb.delete();nd.delete();nblank.delete();}
  // Flat floor: opening is recognized, but the floor is never an editable rim.
  const bb=makeBox([0,0,0],[30,26,8]),blindTool=makeCylinder(3,4,[8,8,5]),blind=bb.cut(blindTool),
  blindCompound=makeCompound([blind.clone(),makeCylinder(4,9,[45,8,-1])]);
@@ -66,12 +80,24 @@ try{
  const exp=await s.execute('export');ok((await exp.file.text()).includes('CONICAL_SURFACE'));
  const re=(await s.execute('open',{file:new Uint8Array(await exp.file.arrayBuffer())})).model;
  near(re.volume,cs.model.volume);eq(re.bodies.length,2);ok(re.edges.some(e=>e.radius===3&&e.center&&Math.abs(e.center[2]-5)<1e-6));
+ const sb=await load(blindCompound),sbr=sb.edges.find(e=>e.bore);
+ const srq={revision:sb.revision,edges:[sbr.key],mode:'counterseat',size:10,depth:.4,angle:90};
+ await assert.rejects(s.execute('edit',{...srq,depth:1}),/leave the original bore/);checks++;
+ const sbrp=await s.execute('preview',srq);near(sbrp.usedDepth,2.4);near(sb.volume-sbrp.model.volume,Math.PI*(.4*16+2*((25+15+9)/3-9)));
+ const sbf=(await s.execute('edit',srq)).model;eq(sbf.undo,1);
+ ok(sbf.edges.some(e=>e.radius===3&&Math.abs(e.center?.[2]-5)<1e-6));
+ ok(sbf.edges.some(e=>e.radius===5&&Math.abs(e.center?.[2]-7.6)<1e-6));
+ ok(sbf.edges.some(e=>e.radius===3&&Math.abs(e.center?.[2]-5.6)<1e-6));
+ const sbu=(await s.execute('undo')).model;near(sbu.volume,sb.volume);
  // Same geometry rotated 31 degrees: CAD normals, not world-Z assumptions.
  const rot=blind.rotate(31,[0,0,0],[0,1,0]);
  try{const r=await load(rot),edge=r.edges.find(e=>e.bore);ok(edge);eq(edge.bore.kind,'blind');near(edge.bore.depth,3);
  ok(Math.abs(edge.bore.axis[0])>.4);
  const out=await s.execute('edit',{revision:r.revision,edges:[edge.key],mode:'counterbore',size:10,depth:1});
- near(r.volume-out.model.volume,16*Math.PI);}finally{rot.delete();}
+ near(r.volume-out.model.volume,16*Math.PI);
+ const orig=(await s.execute('undo')).model,rim=orig.edges.find(e=>e.bore);
+ const seat=await s.execute('edit',{revision:orig.revision,edges:[rim.key],mode:'counterseat',size:10,depth:.4,angle:90});
+ near(seat.usedDepth,2.4);near(orig.volume-seat.model.volume,Math.PI*(.4*16+2*((25+15+9)/3-9)));}finally{rot.delete();}
  }finally{blindCompound.delete();blind.delete();blindTool.delete();bb.delete();}
  // A coaxial circular stock with an exterior outward-normal wall is not
  // an internal shoulder. Its opening must still qualify.

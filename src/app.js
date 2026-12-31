@@ -9,8 +9,8 @@ import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
 import {boundaryKeys,selectionFacts,inBody} from "./inspection.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
-const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore"];
-const boreMode=m=>["countersink","counterbore"].includes(m);
+const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat"];
+const boreMode=m=>["countersink","counterbore","counterseat"].includes(m);
 const state={model:null,chosen:new Set(),target:"edge",bodyKey:null,mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
 let renderer;
@@ -280,16 +280,17 @@ $("extend").onclick=()=>{const results=[...state.chosen].map(chain);for(const r 
 for(const m of modes)$(m).onclick=()=>{
   state.mode=m;$("size-label").textContent=boreMode(m)?"Outside diameter (mm)":m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
   $("radius").hidden=$("radius-label").hidden=!["chamfillet","flatillet"].includes(m);
-  $("bore-depth").hidden=$("bore-depth-label").hidden=m!=="counterbore";
-  $("bore-angle").hidden=$("bore-angle-label").hidden=m!=="countersink";
+  $("bore-depth").hidden=$("bore-depth-label").hidden=!["counterbore","counterseat"].includes(m);
+  $("bore-depth-label").textContent=m==="counterseat"?"Straight recess (mm)":"Depth (mm)";
+  $("bore-angle").hidden=$("bore-angle-label").hidden=!["countersink","counterseat"].includes(m);
   $("operation-options").hidden=boreMode(m);
-  $("mode-help").textContent=boreMode(m)?"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing.":state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  $("mode-help").textContent=boreMode(m)?(m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select one straight bore opening.":"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
   if(state.busy)return;state.target=t;state.chosen.clear();clearChainDiagnostics();
   geometry(hover,new Float32Array());hover.userData.key=null;
-  $("flatillet").hidden=t!=="vertex";for(const m of ["countersink","counterbore"])$(m).hidden=t!=="edge";
+  $("flatillet").hidden=t!=="vertex";for(const m of ["countersink","counterbore","counterseat"])$(m).hidden=t!=="edge";
   for(const k of ["edge","vertex","face"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
   relist();$((state.mode==="flatillet"&&t!=="vertex"||boreMode(state.mode)&&t!=="edge")?"chamfer":state.mode).click();
 };
@@ -300,7 +301,7 @@ for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":"inner rim")+" CAD edge(s).");
 };
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
-  angle:Number($(state.mode==="countersink"?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&$("clamp").checked};}
+  angle:Number($(["countersink","counterseat"].includes(state.mode)?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&$("clamp").checked};}
 for(const k of ["crease","turn","limit","reach","both","branch"])$(k).oninput=()=>{
   clearChainDiagnostics();hover.userData.key=null;geometry(hover,new Float32Array());
 };

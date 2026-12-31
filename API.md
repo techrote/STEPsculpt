@@ -108,11 +108,14 @@ planar inner rim (through) or single full planar floor disk (flat-bottom
 blind). Its `diameter`, `depth`, inward unit `axis` and `kind` are calculated
 from CAD topology. The direction is chosen by selecting an opening rim,
 not by world Z or display-mesh normals. A blind floor cannot be selected
-as an opening. `counterbore` and `countersink` require one
+as an opening. `counterbore`, `countersink` and `counterseat` require one
 edge key and the exact current revision. `size` is the outside diameter;
 `counterbore` requires `depth` in mm; `countersink` takes the full included
 `angle` in degrees (90 by default), computes `(D-d)/2/tan(angle/2)` and returns
-`usedDepth` for either mode. Other bodies must retain native identity even
+`usedDepth` for either mode. `counterseat` uses both the straight recess
+`depth` and included `angle`, returning their combined axial depth. It
+cuts a straight cylindrical wall followed by a conical seat in one
+transaction, with exact verified joint and lower circles. Other bodies must retain native identity even
 without explicit body scope. Native validity, component count, analytic
 removed volume and exact circular lip are verified before preview/apply;
 wall/void interference or removal through the opposite rim or blind floor

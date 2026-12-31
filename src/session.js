@@ -316,8 +316,14 @@ export async function createStepSession(wasm){
     const r=e.radius,R=d.size/2,axis=e.bore.axis,c=e.center;
     if(!(R>r+1e-6))throw Error("Outside diameter must exceed the original bore diameter.");
     const angle=d.angle??90;
-    if(d.mode==="countersink"&&(!Number.isFinite(angle)||angle<=0||angle>=180))throw Error("Included countersink angle must be between 0° and 180°.");
-    const depth=d.mode==="counterbore"?d.depth:(R-r)/Math.tan(angle*Math.PI/360);
+    if(d.mode!=="counterbore"&&(!Number.isFinite(angle)||angle<=0||angle>=180))throw Error("Included countersink angle must be between 0° and 180°.");
+    // Counterseat has a cylindrical straight recess followed by a conical
+    // transition into the original bore; one native revolved cutter and undo.
+    const cylindricalDepth=d.mode==="counterseat"?d.depth:0;
+    if(d.mode==="counterseat"&&(!Number.isFinite(cylindricalDepth)||cylindricalDepth<=1e-6))throw Error("Straight recess depth must be positive.");
+    const coneDepth=d.mode==="counterbore"?0:(R-r)/Math.tan(angle*Math.PI/360);
+    if(d.mode!=="counterbore"&&(!Number.isFinite(coneDepth)||coneDepth<=1e-6))throw Error("Conical depth must be positive.");
+    const depth=d.mode==="counterbore"?d.depth:cylindricalDepth+coneDepth;
     if(!Number.isFinite(depth)||depth<=1e-6||depth>=e.bore.depth-1e-6)throw Error("Finish depth must be positive and leave the original bore below it.");
     const point=(h,rr,side)=>c.map((x,i)=>x+h*axis[i]+rr*side[i]);
     let cutter,candidate,profile;
@@ -325,14 +331,39 @@ export async function createStepSession(wasm){
       if(d.mode==="counterbore")cutter=makeCylinder(R,depth,c,axis);
       else{
         const ref=Math.abs(axis[0])<.9?[1,0,0]:[0,1,0],crossed=cross(axis,ref),side=crossed.map(x=>x/norm(crossed));
-        profile=makePolygon([point(0,0,side),point(0,R,side),point(depth,r,side),point(depth,0,side)]);
+        profile=makePolygon([point(0,0,side),point(0,R,side),
+            ...(d.mode==="counterseat"?[point(cylindricalDepth,R,side)]:[]),
+            point(depth,r,side),point(depth,0,side)]);
         cutter=revolution(profile,c,axis,360);
       }
       candidate=shape.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope);
       const m=read(candidate),removed=Math.abs(measureVolume(shape))-m.volume;
-      const expected=Math.PI*depth*(d.mode==="counterbore"?R*R-r*r:(R*R+R*r+r*r)/3-r*r);
+      const expected=Math.PI*((d.mode==="counterbore"?depth:cylindricalDepth)*(R*R-r*r)
+          +coneDepth*((R*R+R*r+r*r)/3-r*r));
       if(m.bodies.length!==bodies.length||Math.abs(removed-expected)>Math.max(1e-6,expected*1e-5))throw Error("Finish intersects another void or exterior wall, or changes body connectivity.");
-      if(!m.edges.some(x=>x.closed&&x.radius&&Math.abs(x.radius-R)<1e-6&&x.center&&norm(sub(x.center,c))<1e-6))throw Error("Requested analytic lip could not be verified.");
+      const circle=(x,radius,h)=>x.kind==="CIRCLE"&&Math.abs(x.radius-radius)<1e-6&&x.center&&norm(sub(x.center,c.map((v,i)=>v+h*axis[i])))<1e-6;
+      if(!m.edges.some(x=>x.closed&&circle(x,R,0)))throw Error("Requested analytic lip could not be verified.");
+      if(d.mode==="counterseat"){
+        // OCCT may split the lower circle at the independent cone/cylinder seams.
+        // Require a shared full circle or a topologically closed set of native arcs.
+        const contains=(f,k)=>f.wires?.some(w=>w.complete&&w.edges.includes(k));
+        const sharedRing=(a,b,radius,h)=>{
+          const arcs=m.edges.filter(x=>circle(x,radius,h)&&contains(a,x.key)&&contains(b,x.key));
+          if(Math.abs(arcs.reduce((sum,x)=>sum+x.length,0)-2*Math.PI*radius)>1e-6)return false;
+          if(arcs.length===1)return arcs[0].closed;
+          const ends=new Map();
+          for(const arc of arcs){
+            if(arc.closed||arc.tips.length!==2)return false;
+            for(const t of arc.tips)ends.set(t.id,(ends.get(t.id)??0)+1);
+          }
+          return [...ends.values()].every(n=>n===2);
+        };
+        const cylinders=m.faces.filter(f=>f.kind==="CYLINDRE");
+        if(!m.faces.some(f=>f.kind==="CONE"
+          &&cylinders.some(g=>Math.abs(g.radius-R)<1e-6&&sharedRing(f,g,R,cylindricalDepth))
+          &&cylinders.some(g=>Math.abs(g.radius-r)<1e-6&&sharedRing(f,g,r,depth))))
+          throw Error("Requested cylindrical recess and conical seat could not be verified.");
+      }
       const result=candidate;candidate=null;return {s:result,m,depth};
     }finally{profile?.delete();cutter?.delete();candidate?.delete();}
   }
@@ -357,7 +388,7 @@ export async function createStepSession(wasm){
     }
     if(op==="edit"||op==="preview"){
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink"].includes(d.mode)){
+      if(["counterbore","countersink","counterseat"].includes(d.mode)){
         if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive outside diameter.");
         const {s,m,depth}=boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}

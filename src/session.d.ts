@@ -1,4 +1,4 @@
-export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink";
+export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat";
 export interface FinishRequest {
   mode: FinishMode;
   target?: "edge" | "vertex";
@@ -10,7 +10,7 @@ export interface FinishRequest {
   bodyKey?: number;
   /** Bore modes use outside diameter; other modes use finish size. */
   size: number;
-  /** Counterbore axial depth. Countersink computes depth from included angle. */
+  /** Counterbore axial depth or Counterseat straight recess depth. Countersink computes depth from included angle. */
   depth?: number;
   radius?: number;
   angle?: number;

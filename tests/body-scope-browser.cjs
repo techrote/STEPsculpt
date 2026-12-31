@@ -96,6 +96,21 @@ const {chromium}=require(path.resolve(dep));
       const bytes=await fs.readFile(await saved.path());assert.match(bytes.toString(),/CONICAL_SURFACE/);
       await q("#file").setInputFiles({name:"blind-roundtrip.step",mimeType:"application/step",buffer:bytes});
       await wait("STEP solid ready");assert.equal(await metric(),result);
+      // The actual combined operation exposes both parameters and reports total depth.
+      await q("#file").setInputFiles(blindFixture);await wait("STEP solid ready");
+      const [seatRim]=await q("#edge-list option").evaluateAll(o=>o.filter(e=>e.textContent.includes("bore \u00d86.00")).map(e=>e.value));
+      await q("#counterseat").click();await q("#edge-list").selectOption(seatRim);
+      assert.equal(await q("#bore-depth").isVisible(),true);assert.equal(await q("#bore-angle").isVisible(),true);
+      await q("#size").fill("10");await q("#bore-angle").fill("90");await q("#bore-depth").fill("1");await q("#preview").click();
+      await wait("leave the original bore");assert.equal(await metric(),initial);assert.ok(await q("#undo").isDisabled());
+      await q("#bore-depth").fill(".4");await q("#preview").click();await wait("Depth: 2.400 mm");assert.equal(await metric(),initial);
+      await page.screenshot({path:"counterseat-preview.png"});
+      await q("#apply").click();await wait("Counterseat applied");const seatResult=await metric();assert.notEqual(seatResult,initial);
+      const [seatSave]=await Promise.all([page.waitForEvent("download"),q("#save").click()]);const seatBytes=await fs.readFile(await seatSave.path());
+      assert.match(seatBytes.toString(),/CONICAL_SURFACE/);assert.match(seatBytes.toString(),/CYLINDRICAL_SURFACE/);
+      await q("#undo").click();await wait("Previous solid restored");assert.equal(await metric(),initial);assert.ok(await q("#undo").isDisabled());
+      await q("#file").setInputFiles({name:"seat-roundtrip.step",mimeType:"application/step",buffer:seatBytes});await wait("STEP solid ready");assert.equal(await metric(),seatResult);
+      console.log("PASS: offline combined blind counterseat depth/refusal, preview, single undo, and exact STEP reimport");
       console.log("PASS: offline blind-bore opening recognition, depth rejection, preview, native application, undo and exact STEP reimport");
     }
     assert.deepEqual(net,[]);assert.deepEqual(errors,[]);
