@@ -8,11 +8,20 @@ button, then open it in a current WebGL 2 browser. No server or installation.
 
 1. Open or drop a `.step`/`.stp` file, or load **Test plate** to try the
    angled rim and circular hole.
-2. Pick CAD **Edges** or **Vertices** in the view or the list. Click replaces
+2. Pick CAD **Edges**, **Vertices** or inspect **Faces** in the view or the list. Click replaces
    the selection; Ctrl/Cmd+click adds; Shift+click removes; Alt+click traces
    a chain. **Extend chain** also works from list selections. Set the
    minimum crease, maximum turn, edge count, reach, branch handling and
-   one-way/two-way tracing as needed. X-ray can pick through the solid.
+   one-way/two-way tracing as needed. X-ray can pick edges/vertices through the
+   solid; face picks are always the frontmost visible face.
+   **Faces** shows actual surface type, area and native boundary wires. Pick a
+   top face around a bore, then choose **Inner rims** to select only its hole
+   edges, or **Outer boundary** to select its perimeter. Face mode never
+   edits a solid directly. The selection inspector displays analytic edge
+   lengths and circle radii/diameters, exact vertex-to-vertex distances, and
+   acute line or oriented planar-normal angles for matching pairs.
+   Remeshing retains selection using the unchanged native topology.
+   Applying or undoing a geometry edit intentionally clears selection.
 3. Choose a finish and enter millimeters. **Preview** shows the actual
    resulting solid and volume change without committing or changing the STEP
    export. **Apply** commits a single undoable operation.
@@ -54,9 +63,14 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
+- `node tests/inspection.mjs` checks native analytic face/rim selection, dimensions, revision guards and synthetic printable tray/compound-solid round trips.
 - `node tests/session.mjs` checks independent documents, API lifecycle
   and parallel imports/exports in Node.
 - `node tests/browser.cjs <playwright-core directory> <10 mm cube.step> <Chromium executable>`
   exercises the offline app, STEP reimports, selection, preview, history,
   failed-edit recovery and exports. A matching cube is in the
   occt-import-js test package at `test/testfiles/cube-fcstd/cube.step`.
+
+## Development roadmap
+
+See [CAD finishing roadmap](docs/FINISHING-ROADMAP.md) and [qualification journal](docs/FINISHING-WIP.md).

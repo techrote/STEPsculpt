@@ -17,7 +17,7 @@ try {
   const { model } = await cad.execute("open", { file: await readFile("part.step") });
   const edge = model.edges.find(e => e.kind === "CIRCLE");
   if (!edge) throw new Error("No circular edge to finish");
-  const finish = { mode: "chamfer", target: "edge", edges: [edge.key], size: 0.5 };
+  const finish = { mode: "chamfer", target: "edge", edges: [edge.key], revision: model.revision, size: 0.5 };
   await cad.execute("preview", finish);
   await cad.execute("edit", finish);
   const { file } = await cad.execute("export");
@@ -48,8 +48,24 @@ Lengths are normalized to millimeters, areas to square millimeters, volumes
 to cubic millimeters and angles to degrees. `positions` and `normals` are XYZ
 triples; `triangles` stores indexed faces. `lines` stores XYZ pairs of endpoints;
 each edge's `start` and `count` are vertex offsets into that array. Edge and
-vertex keys are scoped to a single returned model. Refresh your selection
-after changes, and do not use preview keys for committed edits. Render data is
+vertex and face keys are scoped to a single returned model. The optional
+`FinishRequest.revision` should be supplied by new callers; a stale revision
+or unknown key rejects the entire request without changing the document.
+Preview models have `revision: null` so cannot be used for guarded edits.
+Existing callers omitting the revision retain their prior key contract.
+Revisions are session-local, not identifiers across documents/sessions.
+Refresh your selection after geometry changes, and do not use preview
+keys for committed edits. The `faces` array maps each rendered face to its native topology:
+`start/count` are offsets/counts of index elements in `triangles`, not faces
+or vertex indices. Each face has a geometric type, analytic area, optional
+native planar normal or cylindrical radius, and separate outer/inner wire
+edge-key sets. Wire membership is not promised in contour traversal order;
+incomplete wires are marked and not offered for boundary selection. Closed
+circular edges expose exact analytic radius and center, not an estimated
+circle from tessellation. Unknown/singular metadata can be omitted. Face
+selection is inspection-only: use a complete wire's edges for a finish.
+The remesh operation changes revision but retains native shape identities
+for the unchanged geometry; edits and STEP reload may not. Render data is
 not a substitute for the B-rep: the geometry in an exported STEP file comes
 from the session's CAD solid, not these arrays.
 

@@ -15,7 +15,7 @@ function initialize(wasm){
 
 export async function createStepSession(wasm){
   const oc=await initialize(wasm);
-  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map();
+  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),revision=0;
   const past=[],future=[],options={tolerance:.04,angularTolerance:.2};
   const hash=e=>oc.ReplicadShapeHasher.HashCode(e,HASH_CODE_MAX);
   const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
@@ -34,7 +34,9 @@ export async function createStepSession(wasm){
   function read(s){
     const m=s.mesh(options),e=s.meshEdges(options);
     if(!m.triangles.length||m.triangles.length>1500000||e.edgeGroups.length>16000)throw Error("The display mesh is empty or too large. Export fewer bodies.");
-    const info=new Map(),vertexMap=new Map(),midpoints=new Map(),normals=new Map();
+    const info=new Map(),vertexMap=new Map(),midpoints=new Map(),normals=new Map(),faceInfo=new Map();
+    const edges=e.edgeGroups.map((g,i)=>({...g,key:i+1}));
+    const keyByEdge=new Map(edges.map(g=>[g.edgeId,g.key]));
     for(const edge of s.edges){
       let curve;
       try{
@@ -55,12 +57,48 @@ export async function createStepSession(wasm){
           });
         }
         const mid=curve.pointAt(.5);midpoints.set(edge.hashCode,mid.toTuple());mid.delete();
-        info.set(edge.hashCode,{tips,length,kind:curve.curveType});
+        const detail={tips,length,kind:curve.curveType,closed:curve.isClosed};
+        if(detail.kind==="CIRCLE")try{
+          const circle=curve.wrapped.Circle();
+          try{
+            detail.radius=circle.Radius();
+            const center=circle.Location();
+            try{detail.center=[center.X(),center.Y(),center.Z()];}finally{center.delete();}
+          }finally{circle.delete();}
+        }catch{/* Preserve the ordinary edge even if analytic radius extraction fails. */}
+        info.set(edge.hashCode,detail);
       }catch{ /* A degenerate CAD edge can still be shown, but cannot extend a chain. */ }
       finally{curve?.delete();edge.delete();}
     }
     for(const f of s.faces){
-      try{for(const e of iterTopo(f.wrapped,"edge")){
+      try{
+        // Each wire is native topology: preserve the distinction between an outside
+        // perimeter and an inner hole. Never infer connectivity from display triangles.
+        try{
+          const detail={kind:f.geomType,area:measureArea(f),wires:[]};
+          const outer=oc.BRepTools.OuterWire(f.wrapped);
+          try{
+            for(const wire of iterTopo(f.wrapped,"wire")){
+              try{
+                const keys=new Set();let complete=true;
+                for(const edge of iterTopo(wire,"edge")){
+                  try{const key=keyByEdge.get(hash(edge));if(key!==undefined)keys.add(key);else complete=false;}
+                  finally{edge.delete();}
+                }
+                detail.wires.push({outer:!outer.IsNull()&&wire.IsSame(outer),edges:[...keys],complete});
+              }finally{wire.delete();}
+            }
+          }finally{outer.delete();}
+          if(detail.kind==="PLANE"){
+            const n=f.normalAt();try{detail.normal=n.toTuple();}finally{n.delete();}
+          }else if(detail.kind==="CYLINDRE"){
+            const surface=f.surface;let cylinder;
+            try{cylinder=surface.wrapped.Cylinder();detail.radius=cylinder.Radius();}
+            finally{cylinder?.delete();surface.delete();}
+          }
+          faceInfo.set(f.hashCode,detail);
+        }catch{/* Inspection may be unavailable on singular faces; existing edge editing remains available. */}
+        for(const e of iterTopo(f.wrapped,"edge")){
         let v;
         try{
           const id=hash(e),p=midpoints.get(id);if(!p)continue;
@@ -72,11 +110,12 @@ export async function createStepSession(wasm){
       }}finally{f.delete();}
     }
     for(const [id,n] of normals)if(n.length===2&&norm(n[0])*norm(n[1])>0)
-      info.get(id).crease=Math.acos(Math.max(-1,Math.min(1,dot(n[0],n[1])/(norm(n[0])*norm(n[1])))))*180/Math.PI;
+      if(info.has(id))info.get(id).crease=Math.acos(Math.max(-1,Math.min(1,dot(n[0],n[1])/(norm(n[0])*norm(n[1])))))*180/Math.PI;
     return {positions:Float32Array.from(m.vertices),normals:Float32Array.from(m.normals),
       triangles:Uint32Array.from(m.triangles),lines:Float32Array.from(e.lines),
       vertices:[...vertexMap.values()].map((v,i)=>({...v,key:i+1})),
-      edges:e.edgeGroups.map((g,i)=>({...g,...info.get(g.edgeId),key:i+1})),volume:Math.abs(measureVolume(s)),area:measureArea(s)};
+      edges:edges.map(g=>({...g,...info.get(g.edgeId)})),
+      faces:m.faceGroups.map((g,i)=>({...g,...faceInfo.get(g.faceId),key:i+1})),volume:Math.abs(measureVolume(s)),area:measureArea(s)};
   }
   function samplePart(){
     const f=makePolygon([[0,0,0],[13,0,0],[26,3,0],[33,8,0],[33,24,0],[0,24,0]]), dir=new Vector([0,0,8]);
@@ -126,7 +165,7 @@ export async function createStepSession(wasm){
     }
   }
   function select(s,m){
-    shape=s;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));
+    shape=s;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));
     edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));return{model:m};
   }
   function vertexEdit(keys,d){
@@ -200,9 +239,13 @@ export async function createStepSession(wasm){
       try{oc.BRepTools.Clean(shape.wrapped);return select(shape,read(shape));}catch(e){Object.assign(options,before);throw e;}
     }
     if(op==="edit"||op==="preview"){
+      if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
       if(!["chamfer","fillet","chamfillet","flatillet"].includes(d.mode)||!Number.isFinite(d.size)||d.size<=0||
          (["chamfillet","flatillet"].includes(d.mode)&&(!Number.isFinite(d.radius)||d.radius<=0)))throw Error("Enter positive sizes in millimeters.");
       const chosen=new Set(d.edges.map(k=>ids.get(k)).filter(x=>x!==undefined));
+      if(d.target!==undefined&&!["edge","vertex"].includes(d.target))throw Error("Choose an edge or vertex finish, not faces.");
+      if(!d.edges.length)throw Error("Select at least one solid edge or vertex.");
+      if(d.edges.some(k=>!(d.target==="vertex"?verts:ids).has(k)))throw Error("Selection contains an unknown CAD key.");
       if(!chosen.size&&d.target!=="vertex")throw Error("Select at least one solid edge.");
       if(d.mode==="flatillet"&&d.target!=="vertex")throw Error("Flatillet requires a vertex selection.");
       if(d.angle!==undefined&&(!Number.isFinite(d.angle)||d.angle<=0||d.angle>=90||![0,1].includes(d.side??0)))
@@ -221,7 +264,7 @@ export async function createStepSession(wasm){
         if(s.isSame(shape))throw Error("No change");
         validate(s);m=read(s);
       }catch(e){s?.delete();throw Error("No valid "+d.mode+". "+(d.target==="vertex"&&e instanceof Error?e.message:"Try a smaller value or fewer edges."));}
-      if(op==="preview"){s.delete();return{model:m,usedSize:d.size};}
+      if(op==="preview"){s.delete();m.revision=null;return{model:m,usedSize:d.size};}
       past.push(shape);if(past.length>20)past.shift().delete();
       clear(future);return {...select(s,m),usedSize:d.size};
     }

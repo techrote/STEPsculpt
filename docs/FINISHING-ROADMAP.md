@@ -1,0 +1,37 @@
+# STEPsculpt finishing roadmap
+
+Retain the existing offline AGPL distribution and true OCCT B-rep editing. Do
+not use preview meshes as the source for CAD geometry; every admitted operation
+must produce a validated CAD solid and a usable STEP round trip.
+
+- **A — Inspection and selection.** First checkpoint: analytic face/edge
+  inspection, native boundary wires, exact simple dimensional measurements,
+  guarded selections and remesh preservation. Still open: deliberate multi-body
+  ownership/filtering, topology-aware chain diagnostics and deterministic
+  treatment of ambiguous forks/seams, selected face/edge pair clearance,
+  orthographic/section inspection, large assembly navigation.
+- **B — Native finishing.** Expand chain/corner coverage, robust rolling-ball
+  blends, asymmetric/angled bevels and compound chamfillets/flatillets.
+  Preserve committed geometry on failure; define exact failure and fallback
+  behavior without silent clamping. Qualify realistically tight concave
+  corners and multi-edge closed loops, not just cubes.
+- **C — Practical enclosure finishing.** Analytic bore recognition, face/rim
+  selection, countersink/counterbore, face-local recess and offset, outer seam
+  shadow-lines. Native validity, exact dimensions and containment; clearly
+  reject unsupported curved/multi-body cases rather than approximating.
+- **D — Workflow.** Parameter inspection, reusable presets and safely
+  replayable operations, explicit reference reassociation after topology
+  changes, import/export handling, tool shortcuts and efficient selection.
+- **E — Fixture and independent qualification.** Original synthetic tray,
+  enclosure halves, stepped bosses, planar and curved cutouts, compound
+  bodies, difficult corners and sequential changes. Measure dimensions,
+  volumes, native validity, components, reimport and failures; record exact
+  operator actions, screenshots and source identity.
+- **F — Delivery.** Source-built single-file offline evaluator, real browser
+  workflow and applicable CI, practical author instructions and limitations.
+  No external connection or paid usage required. Hold merge/release until
+  separately reviewed and authorized.
+
+Scope tests to the changed use case and retain existing meaningful regressions.
+Use analytic shape identity only within the current native document; never
+guess a correspondence after split, merge or other topology-changing edits.

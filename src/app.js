@@ -6,10 +6,11 @@ import {LineSegments2} from "three/addons/lines/LineSegments2.js";
 import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 import {LineMaterial} from "three/addons/lines/LineMaterial.js";
 import {traceChain,traceVertexChain} from "./chains.js";
+import {boundaryKeys,selectionFacts} from "./inspection.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
 const modes=["chamfer","fillet","chamfillet","flatillet"];
-const state={model:null,chosen:new Set(),mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
+const state={model:null,chosen:new Set(),target:"edge",mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
 let renderer;
 try {renderer=new T.WebGLRenderer({antialias:true});}catch(e){say("This browser cannot start WebGL 2.",true);throw e;}
@@ -20,6 +21,8 @@ const orbit=new OrbitControls(cam,renderer.domElement);orbit.enableDamping=true;
 scene.add(new T.HemisphereLight("#def1ff","#434130",2.4));
 const lamp=new T.DirectionalLight("#fff0cc",2.4);lamp.position.set(0,-5,7);scene.add(lamp);
 const solid=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:"#91abcd",roughness:.62,side:T.DoubleSide}));
+const faceHighlight=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:"#e7bc55",transparent:true,opacity:.48,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,depthWrite:false}));
+faceHighlight.renderOrder=2;faceHighlight.visible=false;
 const outline=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#162129"}));
 function emphasis(color,width,order){
   const group=new T.Group(),g=new LineSegmentsGeometry();
@@ -36,7 +39,7 @@ const marker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#b
 const pickedMarker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#ffca76",size:10,sizeAttenuation:false,depthTest:false}));
 pickedMarker.renderOrder=5;
 outline.renderOrder=1;selected.renderOrder=3;hover.renderOrder=4;
-scene.add(solid,outline,selected,hover,marker,pickedMarker);
+scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker);
 new ResizeObserver(()=>{
   renderer.setSize(view.clientWidth,view.clientHeight,false);cam.aspect=view.clientWidth/Math.max(1,view.clientHeight);cam.updateProjectionMatrix();
 }).observe(view);
@@ -63,7 +66,13 @@ function ui(){
   const m=state.model,b=state.busy,n=state.chosen.size;
   for(const k of ["open","demo","sample"])$(k).disabled=b;
   for(const k of ["save","frame","all","edge-list","stl","detail"])$(k).disabled=b||!m;
-  for(const k of ["clear","apply","preview","extend"])$(k).disabled=b||!n;
+  $("clear").disabled=b||!n;
+  for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
+  const face=state.target==="face";
+  $("face-tools").hidden=!face;
+  for(const k of ["outer-boundary","inner-boundary"])$(k).disabled=b||!m||!face||!boundaryKeys(m,state.chosen,k.startsWith("outer")?"outer":"inner").length;
+  $("selection-facts").textContent=selectionFacts(m,state.chosen,state.target).join(" · ");
+  $("mode-help").hidden=face;
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
   $("undo").disabled=b||!m?.undo;$("redo").disabled=b||!m?.redo;
   $("count").textContent=n+" selected";
@@ -86,16 +95,23 @@ function drawModel(m){
 function unpreview(){
   if(!state.preview)return;state.preview=false;drawModel(state.model);updatePalette();
 }
-const collection=()=>state.target==="vertex"?state.model?.vertices:state.model?.edges;
+const collection=()=>state.target==="vertex"?state.model?.vertices:state.target==="face"?state.model?.faces:state.model?.edges;
 function relist(){
-  const vertex=state.target==="vertex";
-  document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":"Edge selection";
-  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):""),g.key)));
+  const vertex=state.target==="vertex",face=state.target==="face";
+  document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":face?"Face selection":"Edge selection";
+  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":""),g.key)));
 }
 function refresh(){
   unpreview();
-  const vertex=state.target==="vertex",v=state.model?.vertices??[];
-  geometry(selected,vertex?new Float32Array():linePoints(state.chosen));
+  const vertex=state.target==="vertex",face=state.target==="face",v=state.model?.vertices??[];
+  geometry(selected,vertex?new Float32Array():linePoints(face?new Set(boundaryKeys(state.model,state.chosen,"all")):state.chosen));
+  faceHighlight.visible=face&&state.chosen.size>0;
+  if(faceHighlight.visible){
+    const m=state.model,indices=[];
+    for(const f of m.faces)if(state.chosen.has(f.key))
+      for(const i of m.triangles.subarray(f.start,f.start+f.count))indices.push(i);
+    geometry(faceHighlight,m.positions);faceHighlight.geometry.setIndex(new T.BufferAttribute(Uint32Array.from(indices),1));
+  }
   geometry(marker,new Float32Array(vertex?v.flatMap(x=>x.point):[]));
   geometry(pickedMarker,new Float32Array(vertex?v.filter(x=>state.chosen.has(x.key)).flatMap(x=>x.point):[]));
   ui();
@@ -110,9 +126,16 @@ function display(m,reframe=false){
 }
 const a=new T.Vector3(),b=new T.Vector3(),pt=new T.Vector3(),cursor=new T.Vector2(),ray=new T.Raycaster();
 function pick(x,y){
-  const m=state.model,vertex=state.target==="vertex";if(!m||state.busy||state.preview||(!outline.visible&&!vertex))return null;
+  const m=state.model,vertex=state.target==="vertex",face=state.target==="face";if(!m||state.busy||state.preview||(!outline.visible&&!vertex&&!face))return null;
   const rect=renderer.domElement.getBoundingClientRect(),pts=m.lines;
   cursor.set(x/rect.width*2-1,1-y/rect.height*2);ray.setFromCamera(cursor,cam);
+  if(face){
+    if(!solid.visible)return null;
+    const hit=ray.intersectObject(solid,false)[0];
+    if(!hit)return null;
+    const offset=hit.faceIndex*3;
+    return m.faces.find(f=>offset>=f.start&&offset<f.start+f.count)?.key??null;
+  }
   const surface=solid.visible&&$("xray").getAttribute("aria-pressed")!=="true"?ray.intersectObject(solid,false)[0]:null;
   let min=Math.max(2,Math.min(30,+$("pick-radius").value||8))**2, key=null, bestDepth=Infinity;
   if(vertex){
@@ -151,13 +174,13 @@ canvas.addEventListener("pointerup",e=>{
   const down=drag;drag=null;if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;
   const r=canvas.getBoundingClientRect(),k=pick(e.clientX-r.left,e.clientY-r.top);
   if(k===null)return;
-  if(e.altKey){const keys=chain(k);if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();for(const key of keys)state.chosen.add(key);say("Selected "+keys.length+(state.target==="vertex"?" connected CAD vertex/vertices.":" connected CAD edge(s)."));}
+  if(e.altKey&&state.target!=="face"){const keys=chain(k);if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();for(const key of keys)state.chosen.add(key);say("Selected "+keys.length+(state.target==="vertex"?" connected CAD vertex/vertices.":" connected CAD edge(s)."));}
   else if(e.shiftKey)state.chosen.delete(k);
   else {if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();state.chosen.add(k);}
   refresh();
 });
 canvas.addEventListener("pointermove",e=>{
-  if(e.buttons||state.target==="vertex")return;
+  if(e.buttons||state.target!=="edge")return;
   const r=canvas.getBoundingClientRect(),k=pick(e.clientX-r.left,e.clientY-r.top);
   const tag=k===null?null:k+":"+e.altKey;
   if(tag!==hover.userData.key){hover.userData.key=tag;geometry(hover,linePoints(k===null?new Set():new Set(e.altKey?chain(k):[k])));}
@@ -183,6 +206,7 @@ async function engine(){
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
       state.model=null;state.preview=false;state.chosen.clear();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
     };
@@ -226,13 +250,20 @@ for(const m of modes)$(m).onclick=()=>{
   $("mode-help").textContent=state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
-for(const t of ["edge","vertex"])$("select-"+t).onclick=()=>{
+for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
   if(state.busy)return;state.target=t;state.chosen.clear();
+  geometry(hover,new Float32Array());hover.userData.key=null;
   $("flatillet").hidden=t!=="vertex";
-  for(const k of ["edge","vertex"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
-  relist();$(state.mode==="flatillet"&&t==="edge"?"chamfer":state.mode).click();
+  for(const k of ["edge","vertex","face"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
+  relist();$(state.mode==="flatillet"&&t!=="vertex"?"chamfer":state.mode).click();
 };
-function editData(){return{target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
+for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$(id).onclick=()=>{
+  const keys=boundaryKeys(state.model,state.chosen,kind);
+  if(!keys.length)return;
+  $("select-edge").click();state.chosen=new Set(keys);refresh();
+  say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":"inner rim")+" CAD edge(s).");
+};
+function editData(){return{revision:state.model.revision,target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
   angle:Number($("angle").value),side:Number($("side").value),clamp:$("clamp").checked};}
 for(const k of ["size","radius","angle","side","clamp"])$(k).oninput=()=>{if(state.preview){refresh();say("Parameters changed. Preview again or apply.");}};
 $("preview").onclick=()=>{
@@ -240,6 +271,7 @@ $("preview").onclick=()=>{
   act("Building CAD preview.",async()=>{
     const data=editData(),{model,usedSize}=await send("preview",data);drawModel(model);state.preview=true;updatePalette();
     for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
+    faceHighlight.visible=false;
     const delta=model.volume-state.model.volume;
     say("Preview only. "+(usedSize<data.size?"Size limited to "+usedSize.toFixed(3)+" mm. ":"")+
       "Volume change: "+(delta>0?"+":"")+delta.toFixed(4)+" mm³. Apply to commit.");
@@ -305,7 +337,11 @@ function download(file,name){
 $("save-app").onclick=()=>download(new Blob([originalApp],{type:"text/html"}),"stepsculpt.html");
 $("smooth").onchange=()=>{solid.material.flatShading=!$("smooth").checked;solid.material.needsUpdate=true;};
 $("detail").onchange=()=>act("Refreshing display mesh.",async()=>{
-  const {model}=await send("remesh",{tolerance:Number($("detail").value)});display(model);say("Display detail updated. CAD geometry unchanged.");
+  const field=state.target==="face"?"faceId":state.target==="vertex"?"id":"edgeId";
+  const identities=new Set(collection().filter(g=>state.chosen.has(g.key)).map(g=>g[field]));
+  const {model}=await send("remesh",{tolerance:Number($("detail").value)});display(model);
+  state.chosen=new Set(collection().filter(g=>identities.has(g[field])).map(g=>g.key));refresh();
+  say("Display detail updated. CAD geometry unchanged.");
 });
 $("stl").onclick=()=>{
   refresh();
