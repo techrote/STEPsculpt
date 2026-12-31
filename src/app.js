@@ -5,12 +5,12 @@ import {STLExporter} from "three/addons/exporters/STLExporter.js";
 import {LineSegments2} from "three/addons/lines/LineSegments2.js";
 import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 import {LineMaterial} from "three/addons/lines/LineMaterial.js";
-import {traceChain,traceVertexChain} from "./chains.js";
-import {boundaryKeys,selectionFacts} from "./inspection.js";
+import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
+import {boundaryKeys,selectionFacts,inBody} from "./inspection.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
 const modes=["chamfer","fillet","chamfillet","flatillet"];
-const state={model:null,chosen:new Set(),target:"edge",mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
+const state={model:null,chosen:new Set(),target:"edge",bodyKey:null,mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
 let renderer;
 try {renderer=new T.WebGLRenderer({antialias:true});}catch(e){say("This browser cannot start WebGL 2.",true);throw e;}
@@ -65,12 +65,12 @@ function fit(){
 function ui(){
   const m=state.model,b=state.busy,n=state.chosen.size;
   for(const k of ["open","demo","sample"])$(k).disabled=b;
-  for(const k of ["save","frame","all","edge-list","stl","detail"])$(k).disabled=b||!m;
+  for(const k of ["save","frame","all","edge-list","stl","detail","body-filter"])$(k).disabled=b||!m;
   $("clear").disabled=b||!n;
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
   $("face-tools").hidden=!face;
-  for(const k of ["outer-boundary","inner-boundary"])$(k).disabled=b||!m||!face||!boundaryKeys(m,state.chosen,k.startsWith("outer")?"outer":"inner").length;
+  for(const k of ["outer-boundary","inner-boundary"])$(k).disabled=b||!m||!face||!scopedBoundary(k.startsWith("outer")?"outer":"inner").length;
   $("selection-facts").textContent=selectionFacts(m,state.chosen,state.target).join(" · ");
   $("mode-help").hidden=face;
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
@@ -95,15 +95,38 @@ function drawModel(m){
 function unpreview(){
   if(!state.preview)return;state.preview=false;drawModel(state.model);updatePalette();
 }
-const collection=()=>state.target==="vertex"?state.model?.vertices:state.target==="face"?state.model?.faces:state.model?.edges;
+const inScope=e=>inBody(e,state.bodyKey);
+const collection=()=> (state.target==="vertex"?state.model?.vertices:state.target==="face"?state.model?.faces:state.model?.edges)?.filter(inScope);
+function scopedBoundary(kind){
+  const m=state.model,keys=boundaryKeys(m,state.chosen,kind);
+  const allowed=new Set(m?.edges.filter(inScope).map(e=>e.key));
+  return keys.every(k=>allowed.has(k))?keys:[];
+}
+function updateBodySelector(){
+  const m=state.model;
+  $("body-filter").replaceChildren(new Option("All bodies",""),...(m?.bodies??[]).map(b=>
+    new Option("Body "+b.key+" · "+b.volume.toLocaleString(undefined,{maximumFractionDigits:2})+" mm³",b.key)));
+  $("body-filter").value=state.bodyKey??"";
+  const shared=m?[...m.edges,...m.faces,...m.vertices].filter(e=>e.bodyKeys?.length!==1).length:0;
+  $("body-facts").textContent=m?m.bodies.length+" solid "+(m.bodies.length===1?"body":"bodies")+(shared?" · "+shared+" shared/unclassified entities available globally":"")+(state.bodyKey!==null?" · Exclusive selection; all bodies remain visible/exportable.":""):"";
+}
+function clearChainDiagnostics(){$("chain-diagnostics").textContent="";}
+function describeChains(results){
+  const names={seam:"seed is a parametric seam", "seam-blocked":"parametric seam excluded", "closed-edge":"closed analytic ring (whole edge)",
+    "closed-loop":"closed topological loop",branch:"multiple eligible continuations",tie:"equally straight continuations",
+    "vertex-branch":"vertex has no unique travel direction",limit:"edge limit reached",reach:"reach limit reached",
+    "angle-or-crease":"turn or crease filter stopped the trace",end:"end of chain","unsupported-endpoint":"endpoint topology unavailable","unknown-seed":"unknown seed"};
+  $("chain-diagnostics").textContent=[...new Set(results.flatMap(r=>r.stops.map(t=>(names[t.reason]??t.reason)+
+    (["branch","tie","vertex-branch"].includes(t.reason)&&t.candidates?.length?" (edges "+t.candidates.join(", ")+")":""))))].join(" · ");
+}
 function relist(){
   const vertex=state.target==="vertex",face=state.target==="face";
   document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":face?"Face selection":"Edge selection";
-  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":""),g.key)));
+  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":""),g.key)));
 }
 function refresh(){
   unpreview();
-  const vertex=state.target==="vertex",face=state.target==="face",v=state.model?.vertices??[];
+  const vertex=state.target==="vertex",face=state.target==="face",v=(state.model?.vertices??[]).filter(inScope);
   geometry(selected,vertex?new Float32Array():linePoints(face?new Set(boundaryKeys(state.model,state.chosen,"all")):state.chosen));
   faceHighlight.visible=face&&state.chosen.size>0;
   if(faceHighlight.visible){
@@ -117,9 +140,9 @@ function refresh(){
   ui();
 }
 function display(m,reframe=false){
-  unpreview();state.model=m;state.chosen.clear();drawModel(m);
-  relist();
-  $("metrics").textContent=m.edges.length+" CAD edges · "+m.volume.toLocaleString(undefined,{maximumFractionDigits:4})+" mm³";
+  unpreview();state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);
+  clearChainDiagnostics();updateBodySelector();relist();
+  $("metrics").textContent=m.edges.length+" CAD edges · "+m.volume.toLocaleString(undefined,{maximumFractionDigits:4})+" mm³ · "+m.bodies.length+(m.bodies.length===1?" body":" bodies");
   solid.geometry.computeBoundingBox();const s=solid.geometry.boundingBox.getSize(new T.Vector3()).toArray();
   $("measure").textContent=s.map(n=>n.toFixed(2)).join(" × ")+" mm · "+m.area.toLocaleString(undefined,{maximumFractionDigits:2})+" mm² surface";
   $("drop").hidden=true;if(reframe)fit();refresh();
@@ -134,12 +157,12 @@ function pick(x,y){
     const hit=ray.intersectObject(solid,false)[0];
     if(!hit)return null;
     const offset=hit.faceIndex*3;
-    return m.faces.find(f=>offset>=f.start&&offset<f.start+f.count)?.key??null;
+    return m.faces.find(f=>offset>=f.start&&offset<f.start+f.count&&inScope(f))?.key??null;
   }
   const surface=solid.visible&&$("xray").getAttribute("aria-pressed")!=="true"?ray.intersectObject(solid,false)[0]:null;
   let min=Math.max(2,Math.min(30,+$("pick-radius").value||8))**2, key=null, bestDepth=Infinity;
   if(vertex){
-    for(const v of m.vertices){
+    for(const v of m.vertices.filter(inScope)){
       pt.fromArray(v.point);const depth=pt.distanceTo(cam.position);a.copy(pt).project(cam);
       if(Math.abs(a.z)>1||surface&&depth>surface.distance*1.02)continue;
       const d=(x-(a.x+1)*rect.width/2)**2+(y-(1-a.y)*rect.height/2)**2;
@@ -147,7 +170,7 @@ function pick(x,y){
     }
     return key;
   }
-  for(const g of m.edges)for(let i=g.start*3;i<(g.start+g.count)*3;i+=6){
+  for(const g of m.edges.filter(inScope))for(let i=g.start*3;i<(g.start+g.count)*3;i+=6){
     a.fromArray(pts,i).project(cam);b.fromArray(pts,i+3).project(cam);
     if(Math.abs(a.z)>1||Math.abs(b.z)>1)continue;
     const ax=(a.x+1)*rect.width/2,ay=(1-a.y)*rect.height/2;
@@ -166,7 +189,8 @@ function chain(k){
   const options={turn:Math.max(0,Math.min(180,Number($("turn").value))),
     limit:Math.floor(Math.max(1,Math.min(16000,+$("limit").value||128))),reach:Math.max(0,+$("reach").value||0),both:$("both").checked,
     branch:$("branch").checked,crease:Math.max(0,Math.min(180,+$("crease").value||0))};
-  return state.target==="vertex"?traceVertexChain(state.model.edges,state.model.vertices,k,options):traceChain(state.model.edges,k,options);
+  const edges=state.model.edges.filter(inScope),vertices=state.model.vertices.filter(inScope);
+  return state.target==="vertex"?traceVertexChainDetailed(edges,vertices,k,options):traceChainDetailed(edges,k,options);
 }
 let drag;
 canvas.addEventListener("pointerdown",e=>{drag=e.button===0?[e.clientX,e.clientY]:null;});
@@ -174,16 +198,16 @@ canvas.addEventListener("pointerup",e=>{
   const down=drag;drag=null;if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;
   const r=canvas.getBoundingClientRect(),k=pick(e.clientX-r.left,e.clientY-r.top);
   if(k===null)return;
-  if(e.altKey&&state.target!=="face"){const keys=chain(k);if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();for(const key of keys)state.chosen.add(key);say("Selected "+keys.length+(state.target==="vertex"?" connected CAD vertex/vertices.":" connected CAD edge(s)."));}
-  else if(e.shiftKey)state.chosen.delete(k);
-  else {if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();state.chosen.add(k);}
+  if(e.altKey&&state.target!=="face"){const result=chain(k),keys=result.keys;if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();for(const key of keys)state.chosen.add(key);describeChains([result]);say("Selected "+keys.length+(state.target==="vertex"?" connected CAD vertex/vertices.":" connected CAD edge(s)."));}
+  else if(e.shiftKey){clearChainDiagnostics();state.chosen.delete(k);}
+  else {clearChainDiagnostics();if(!e.ctrlKey&&!e.metaKey)state.chosen.clear();state.chosen.add(k);}
   refresh();
 });
 canvas.addEventListener("pointermove",e=>{
   if(e.buttons||state.target!=="edge")return;
   const r=canvas.getBoundingClientRect(),k=pick(e.clientX-r.left,e.clientY-r.top);
   const tag=k===null?null:k+":"+e.altKey;
-  if(tag!==hover.userData.key){hover.userData.key=tag;geometry(hover,linePoints(k===null?new Set():new Set(e.altKey?chain(k):[k])));}
+  if(tag!==hover.userData.key){hover.userData.key=tag;geometry(hover,linePoints(k===null?new Set():new Set(e.altKey?chain(k).keys:[k])));}
 });
 canvas.addEventListener("pointerleave",()=>{hover.userData.key=null;geometry(hover,new Float32Array());});
 function send(op,data={},transfer=[]){
@@ -205,7 +229,7 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      state.model=null;state.preview=false;state.chosen.clear();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
       faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
@@ -240,10 +264,17 @@ $("sample").onclick=()=>act("Opening test plate.",async()=>{
 for(const e of ["dragenter","dragover"])view.addEventListener(e,event=>{event.preventDefault();view.classList.add("drag");});
 view.addEventListener("dragleave",()=>view.classList.remove("drag"));
 view.addEventListener("drop",e=>{e.preventDefault();view.classList.remove("drag");load(e.dataTransfer.files[0]);});
-$("edge-list").onchange=()=>{state.chosen=new Set([...$("edge-list").selectedOptions].map(o=>+o.value));refresh();};
-$("all").onclick=()=>{state.chosen=new Set(collection().map(g=>g.key));refresh();};
-$("clear").onclick=()=>{state.chosen.clear();refresh();};
-$("extend").onclick=()=>{for(const k of [...state.chosen])for(const edge of chain(k))state.chosen.add(edge);refresh();say("Selection extended to "+state.chosen.size+" CAD "+(state.target==="vertex"?"vertices.":"edges."));};
+$("body-filter").onchange=()=>{
+  if(!state.model||state.busy)return;
+  unpreview();state.bodyKey=$("body-filter").value?Number($("body-filter").value):null;
+  state.chosen.clear();clearChainDiagnostics();updateBodySelector();relist();
+  hover.userData.key=null;geometry(hover,new Float32Array());refresh();
+  say(state.bodyKey===null?"Global selection scope.":"Selecting exclusive topology of Body "+state.bodyKey+". All bodies remain visible.");
+};
+$("edge-list").onchange=()=>{clearChainDiagnostics();state.chosen=new Set([...$("edge-list").selectedOptions].map(o=>+o.value));refresh();};
+$("all").onclick=()=>{clearChainDiagnostics();state.chosen=new Set(collection().map(g=>g.key));refresh();};
+$("clear").onclick=()=>{clearChainDiagnostics();state.chosen.clear();refresh();};
+$("extend").onclick=()=>{const results=[...state.chosen].map(chain);for(const r of results)for(const edge of r.keys)state.chosen.add(edge);describeChains(results);refresh();say("Selection extended to "+state.chosen.size+" CAD "+(state.target==="vertex"?"vertices.":"edges."));};
 for(const m of modes)$(m).onclick=()=>{
   state.mode=m;$("size-label").textContent=m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
   $("radius").hidden=$("radius-label").hidden=!["chamfillet","flatillet"].includes(m);
@@ -251,20 +282,23 @@ for(const m of modes)$(m).onclick=()=>{
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
-  if(state.busy)return;state.target=t;state.chosen.clear();
+  if(state.busy)return;state.target=t;state.chosen.clear();clearChainDiagnostics();
   geometry(hover,new Float32Array());hover.userData.key=null;
   $("flatillet").hidden=t!=="vertex";
   for(const k of ["edge","vertex","face"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
   relist();$(state.mode==="flatillet"&&t!=="vertex"?"chamfer":state.mode).click();
 };
 for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$(id).onclick=()=>{
-  const keys=boundaryKeys(state.model,state.chosen,kind);
+  const keys=scopedBoundary(kind);
   if(!keys.length)return;
   $("select-edge").click();state.chosen=new Set(keys);refresh();
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":"inner rim")+" CAD edge(s).");
 };
-function editData(){return{revision:state.model.revision,target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
+function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
   angle:Number($("angle").value),side:Number($("side").value),clamp:$("clamp").checked};}
+for(const k of ["crease","turn","limit","reach","both","branch"])$(k).oninput=()=>{
+  clearChainDiagnostics();hover.userData.key=null;geometry(hover,new Float32Array());
+};
 for(const k of ["size","radius","angle","side","clamp"])$(k).oninput=()=>{if(state.preview){refresh();say("Parameters changed. Preview again or apply.");}};
 $("preview").onclick=()=>{
   if(state.preview){refresh();say("Preview dismissed. Solid unchanged.");return;}
@@ -311,7 +345,7 @@ const helps={
   "reach":"Maximum length along a chain measured from the middle of the seed. Zero means unlimited.",
   "pick-radius":"Screen-space distance within which a click can pick an edge or vertex. Does not change highlight width.",
   "both":"Trace away from both endpoints of the seed instead of following just its forward end.",
-  "branch":"Stop rather than choosing between multiple eligible continuations.",
+  "branch":"Stop rather than choosing between multiple eligible continuations. Ties, parametric seams and undirected vertex forks always stop.",
   "size":"Millimeters: use a bevel distance, a fillet radius, or a corner setback as labeled.",
   "radius":"Independent radius applied along the newly created bevel shoulders or corner rim.",
   "angle":"45° is equal-distance bevel mode. Other angles are measured from the chosen reference face.",
@@ -339,7 +373,10 @@ $("smooth").onchange=()=>{solid.material.flatShading=!$("smooth").checked;solid.
 $("detail").onchange=()=>act("Refreshing display mesh.",async()=>{
   const field=state.target==="face"?"faceId":state.target==="vertex"?"id":"edgeId";
   const identities=new Set(collection().filter(g=>state.chosen.has(g.key)).map(g=>g[field]));
+  const bodyId=state.model.bodies.find(b=>b.key===state.bodyKey)?.id;
   const {model}=await send("remesh",{tolerance:Number($("detail").value)});display(model);
+  state.bodyKey=model.bodies.find(b=>b.id===bodyId)?.key??null;
+  updateBodySelector();relist();
   state.chosen=new Set(collection().filter(g=>identities.has(g[field])).map(g=>g.key));refresh();
   say("Display detail updated. CAD geometry unchanged.");
 });

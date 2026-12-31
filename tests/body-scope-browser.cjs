@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// node tests/body-scope-browser.cjs path/to/playwright-core path/to/body-scope.step path/to/chromium
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const path=require("node:path");
+const {pathToFileURL}=require("node:url");
+const [dep,fixture,executablePath]=process.argv.slice(2);
+const {chromium}=require(path.resolve(dep));
+(async()=>{
+  const browser=await chromium.launch({executablePath,headless:true,args:["--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-background-networking"]});
+  try{
+    const ctx=await browser.newContext({offline:true,acceptDownloads:true,viewport:{width:1250,height:900}});
+    const page=await ctx.newPage(),net=[],errors=[];
+    page.on("request",r=>{if(/^https?:/.test(r.url()))net.push(r.url());});
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.goto(pathToFileURL(path.resolve(__dirname,"../dist/stepsculpt.html")).href);
+    const q=s=>page.locator(s),wait=t=>page.waitForFunction(t=>document.querySelector("#status").textContent.includes(t),t,{timeout:15000});
+    const metric=()=>q("#metrics").textContent(),count=()=>q("#edge-list option").count();
+    await q("#file").setInputFiles(fixture);await wait("STEP solid ready");
+    const stock=await metric();assert.match(stock,/2 bodies/);assert.match(await q("#body-facts").textContent(),/2 solid bodies/);
+    const options=await q("#body-filter option").evaluateAll(o=>o.map(e=>[e.value,e.textContent]));
+    const keyA=options.find(([k,s])=>s.includes("1,458.63"))[0];
+    const keyB=options.find(([k,s])=>s.includes("351.86"))[0];
+    const all=await count();
+    await q("#body-filter").selectOption(keyA);assert.match(await q("#body-facts").textContent(),/Exclusive selection/);
+    const a=await count();
+    await q("#all").click();assert.equal(await q("#count").textContent(),a+" selected");
+    await q("#body-filter").selectOption(keyB);const b=await count();assert.equal(a+b,all);
+    assert.equal(await q("#count").textContent(),"0 selected");
+    const seam=await q("#edge-list option").evaluateAll(o=>o.find(e=>e.textContent.includes("seam"))?.value);
+    assert.ok(seam);
+    await q("#edge-list").selectOption(seam);await q("#extend").click();await wait("Selection extended");
+    assert.match(await q("#chain-diagnostics").textContent(),/parametric seam/);
+    assert.match(await q("#selection-facts").textContent(),/Parametric seam/);
+    assert.equal(await q("#count").textContent(),"1 selected");
+    // Frontmost geometric ray cast: scope excludes the detached cylindrical body.
+    await q("#body-filter").selectOption(keyA);
+    await q("#select-face").click();assert.equal(await count(),7);
+    const canvas=q("#view canvas");
+    const positions=await canvas.evaluate(canvas=>{
+      const {width,height}=canvas.getBoundingClientRect(),c=[17,8,3.5];
+      const n=v=>{const m=Math.hypot(...v);return v.map(x=>x/m);},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+      const back=n([1,-1.4,1]),right=n(cross([0,0,1],back)),up=cross(back,right),f=1/Math.tan(21*Math.PI/180);
+      return [[30,8,7],[4,4,5]].map(p=>{const d=p.map((x,i)=>x-c[i]),z=Math.hypot(...c)*3.4-dot(d,back);return {x:width/2+f*dot(d,right)*height/(2*z),y:height/2-f*dot(d,up)*height/(2*z)};});
+    });
+    await canvas.click({force:true,position:positions[0]});assert.equal(await q("#count").textContent(),"0 selected");
+    await canvas.click({force:true,position:positions[1]});assert.equal(await q("#count").textContent(),"1 selected");
+    assert.match(await q("#selection-facts").textContent(),/CAD wires: 1 outer, 1 inner/);
+    await page.screenshot({path:"body-scope-proof.png"});
+    await q("#inner-boundary").click();await wait("Selected 1 inner rim CAD edge");assert.match(await q("#selection-facts").textContent(),/Diameter: 6 mm/);
+    assert.equal(await q("#body-filter").inputValue(),keyA);
+    await q("details").last().locator("summary").click();await q("#detail").selectOption(".15");await wait("Display detail updated");
+    assert.equal(await q("#body-filter").inputValue(),keyA);assert.equal(await q("#count").textContent(),"1 selected");
+    await q("#size").fill(".4");await q("#preview").click();await wait("Preview only");assert.equal(await metric(),stock);
+    await q("#apply").click();await wait("Chamfer applied");assert.notEqual(await metric(),stock);
+    assert.equal(await q("#body-filter").inputValue(),"");assert.match(await metric(),/2 bodies/);
+    const [download]=await Promise.all([page.waitForEvent("download"),q("#save").click()]);
+    const file=await fs.readFile(await download.path());assert.match(file.toString(),/CONICAL_SURFACE/);
+    const finished=await metric();
+    await q("#undo").click();await wait("Previous solid restored");assert.equal(await metric(),stock);
+    await q("#file").setInputFiles({name:"body-roundtrip.step",mimeType:"application/step",buffer:file});await wait("STEP solid ready");assert.equal(await metric(),finished);
+    assert.deepEqual(net,[]);assert.deepEqual(errors,[]);
+    console.log("PASS: offline Chromium scoped native list/All, parametric seam diagnostic, frontmost actual face picking, rim transfer, remesh scope, preview/apply/undo and two-body STEP roundtrip");
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

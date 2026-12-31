@@ -6,9 +6,10 @@ must produce a validated CAD solid and a usable STEP round trip.
 
 - **A — Inspection and selection.** First checkpoint: analytic face/edge
   inspection, native boundary wires, exact simple dimensional measurements,
-  guarded selections and remesh preservation. Still open: deliberate multi-body
-  ownership/filtering, topology-aware chain diagnostics and deterministic
-  treatment of ambiguous forks/seams, selected face/edge pair clearance,
+  guarded selections and remesh preservation. Second checkpoint: native solid
+  membership, exclusive scoped selection and guarded scoped operations,
+  explicit branch/tie/parametric seam/closed loop diagnostics.
+  Still open: selected face/edge pair clearance,
   orthographic/section inspection, large assembly navigation.
 - **B — Native finishing.** Expand chain/corner coverage, robust rolling-ball
   blends, asymmetric/angled bevels and compound chamfillets/flatillets.

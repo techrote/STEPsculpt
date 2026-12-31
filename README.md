@@ -20,8 +20,15 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    edits a solid directly. The selection inspector displays analytic edge
    lengths and circle radii/diameters, exact vertex-to-vertex distances, and
    acute line or oriented planar-normal angles for matching pairs.
-   Remeshing retains selection using the unchanged native topology.
-   Applying or undoing a geometry edit intentionally clears selection.
+   For multi-solid STEP files choose a **Selection scope** by native body
+   volume. Click, All, boundary transfer and chain extension then target only
+   that body's exclusive edges, vertices and faces. All parts remain visible;
+   other bodies still occlude ordinary picks. The scoped kernel checks that
+   all other solids retain native identity before accepting a candidate.
+   Chain diagnostics state why tracing stopped (branch, tangent tie, seam,
+   closed ring/loop, angle, crease or configured limit).
+   Remeshing retains selection and body scope using unchanged native topology.
+   Applying or undoing a geometry edit intentionally clears selection and body scope.
 3. Choose a finish and enter millimeters. **Preview** shows the actual
    resulting solid and volume change without committing or changing the STEP
    export. **Apply** commits a single undoable operation.

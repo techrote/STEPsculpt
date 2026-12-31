@@ -6,21 +6,27 @@ export interface FinishRequest {
   edges: readonly number[];
   /** Optional current committed model revision. Strongly recommended; preview has null revision. */
   revision?: number | null;
+  /** Optional exclusive body scope; requires the current revision. Rejects a change to other solids. */
+  bodyKey?: number;
   size: number;
   radius?: number;
   angle?: number;
   side?: 0 | 1;
   clamp?: boolean;
 }
-export interface Vertex {key: number; id: number; point: [number, number, number]}
+/** Body keys are scoped to this model revision. Shared topology can have multiple owners. */
+export interface Body {key: number; id: number; volume: number}
+export interface Vertex {key: number; id: number; point: [number, number, number]; bodyKeys: number[]}
 export interface Edge {
   key: number; edgeId: number; start: number; count: number;
+  bodyKeys: number[]; adjacentFaceCount: number; seam: boolean;
   kind?: string; length?: number; crease?: number; closed?: boolean;
   radius?: number; center?: [number, number, number];
-  tips?: (Omit<Vertex,"key"> & {dir: [number, number, number]})[];
+  tips?: (Omit<Vertex,"key"|"bodyKeys"> & {dir: [number, number, number]})[];
 }
 export interface Face {
   key: number; faceId: number; start: number; count: number;
+  bodyKeys: number[];
   kind?: string; area?: number; normal?: [number,number,number]; radius?: number;
   wires?: {outer: boolean; edges: number[]; complete: boolean}[];
 }
@@ -29,6 +35,7 @@ export interface Model {
   normals: Float32Array;
   triangles: Uint32Array;
   lines: Float32Array;
+  bodies: Body[];
   vertices: Vertex[];
   edges: Edge[];
   /** Face start/count are offsets into triangles (index elements, not triangle count). */

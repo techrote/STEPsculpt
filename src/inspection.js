@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Inspection consumes only analytic metadata extracted from the current B-rep.
 // The display tessellation is used to locate a face, never to calculate dimensions.
+// Shared and unclassified entities are visible in global mode but deliberately
+// excluded from a single-body selection so they cannot be mistaken for exclusive stock.
+export function inBody(entity,bodyKey){
+  return bodyKey==null || (entity.bodyKeys?.length===1 && entity.bodyKeys[0]===bodyKey);
+}
 export function boundaryKeys(model, chosen, kind) {
   if(!model || !chosen.size)return [];
   const valid = new Set(model.edges.map(e => e.key)), found = new Set();
@@ -24,6 +29,11 @@ export function selectionFacts(model, chosen, target) {
   const size = (n, u) => fmt(n) + " " + u;
   const point = v => v.map(fmt).join(", ");
   const facts = [];
+  const selected=fits(target==="face"?model.faces:target==="vertex"?model.vertices:model.edges);
+  const bodies=[...new Set(selected.flatMap(e=>e.bodyKeys??[]))].sort((a,b)=>a-b);
+  if(bodies.length)facts.push("Bodies: "+bodies.join(", "));
+  if(selected.some(e=>(e.bodyKeys?.length??0)>1))facts.push("Shared body topology");
+  if(selected.some(e=>e.bodyKeys?.length===0))facts.push("Unclassified topology");
   if (target === "face") {
     const faces = fits(model.faces);
     if (faces.every(f => Number.isFinite(f.area))) facts.push("Selected area: " + size(faces.reduce((s,f)=>s+f.area,0),"mm²"));
@@ -55,6 +65,9 @@ export function selectionFacts(model, chosen, target) {
       if (Number.isFinite(e.radius)) facts.push("Radius: "+size(e.radius,"mm"),"Diameter: "+size(2*e.radius,"mm"));
       if (e.center) facts.push("Center: "+point(e.center)+" mm");
       if (Number.isFinite(e.crease)) facts.push("Face crease: "+fmt(e.crease)+"°");
+      if(e.seam)facts.push("Parametric seam (not a physical chain continuation)");
+      else if(e.closed)facts.push("Closed CAD ring");
+      if(Number.isFinite(e.adjacentFaceCount))facts.push("Adjacent CAD faces: "+e.adjacentFaceCount);
     }
     if (edges.length===2 && edges.every(e=>e.kind==="LINE"&&e.tips?.length===2)) {
       const [a,b]=edges.map(e=>e.tips[0].dir);

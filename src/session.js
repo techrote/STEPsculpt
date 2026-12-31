@@ -15,7 +15,7 @@ function initialize(wasm){
 
 export async function createStepSession(wasm){
   const oc=await initialize(wasm);
-  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),revision=0;
+  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),bodies=[],revision=0;
   const past=[],future=[],options={tolerance:.04,angularTolerance:.2};
   const hash=e=>oc.ReplicadShapeHasher.HashCode(e,HASH_CODE_MAX);
   const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
@@ -36,6 +36,23 @@ export async function createStepSession(wasm){
     if(!m.triangles.length||m.triangles.length>1500000||e.edgeGroups.length>16000)throw Error("The display mesh is empty or too large. Export fewer bodies.");
     const info=new Map(),vertexMap=new Map(),midpoints=new Map(),normals=new Map(),faceInfo=new Map();
     const edges=e.edgeGroups.map((g,i)=>({...g,key:i+1}));
+    // Scope identities are native solid membership, never spatial bounds.
+    // A shared topological entity can belong to more than one solid.
+    const owners={face:new Map(),edge:new Map(),vertex:new Map()},bodies=[];
+    for(const solid of iterTopo(s.wrapped,"solid")){
+      const part=castAndDelete(solid);
+      try{
+        const key=bodies.length+1;
+        bodies.push({key,id:part.hashCode,volume:Math.abs(measureVolume(part))});
+        for(const kind of ["face","edge","vertex"])for(const item of iterTopo(part.wrapped,kind)){
+          try{
+            const id=hash(item),keys=owners[kind].get(id)??[];
+            keys.push(key);owners[kind].set(id,keys);
+          }finally{item.delete();}
+        }
+      }finally{part.delete();}
+    }
+    const seamFaces=new Map(),adjacentFaces=new Map();
     const keyByEdge=new Map(edges.map(g=>[g.edgeId,g.key]));
     for(const edge of s.edges){
       let curve;
@@ -101,7 +118,16 @@ export async function createStepSession(wasm){
         for(const e of iterTopo(f.wrapped,"edge")){
         let v;
         try{
-          const id=hash(e),p=midpoints.get(id);if(!p)continue;
+          const id=hash(e);
+          if(!adjacentFaces.has(id))adjacentFaces.set(id,new Set());
+          adjacentFaces.get(id).add(f.hashCode);
+          // Two distinct pcurves on this face identify a parametric seam,
+          // unlike a closed circular rim between two actual faces.
+          try{if(oc.BRep_Tool.IsClosed(e,f.wrapped)){
+            if(!seamFaces.has(id))seamFaces.set(id,new Set());
+            seamFaces.get(id).add(f.hashCode);
+          }}catch{/* Do not infer seams merely from endpoint coincidence. */}
+          const p=midpoints.get(id);if(!p)continue;
           v=f.normalAt(p);
           if(!normals.has(id))normals.set(id,[]);
           normals.get(id).push(v.toTuple());
@@ -113,9 +139,11 @@ export async function createStepSession(wasm){
       if(info.has(id))info.get(id).crease=Math.acos(Math.max(-1,Math.min(1,dot(n[0],n[1])/(norm(n[0])*norm(n[1])))))*180/Math.PI;
     return {positions:Float32Array.from(m.vertices),normals:Float32Array.from(m.normals),
       triangles:Uint32Array.from(m.triangles),lines:Float32Array.from(e.lines),
-      vertices:[...vertexMap.values()].map((v,i)=>({...v,key:i+1})),
-      edges:edges.map(g=>({...g,...info.get(g.edgeId)})),
-      faces:m.faceGroups.map((g,i)=>({...g,...faceInfo.get(g.faceId),key:i+1})),volume:Math.abs(measureVolume(s)),area:measureArea(s)};
+      bodies,
+      vertices:[...vertexMap.values()].map((v,i)=>({...v,key:i+1,bodyKeys:owners.vertex.get(v.id)??[]})),
+      edges:edges.map(g=>({...g,...info.get(g.edgeId),bodyKeys:owners.edge.get(g.edgeId)??[],
+        adjacentFaceCount:adjacentFaces.get(g.edgeId)?.size??0,seam:(seamFaces.get(g.edgeId)?.size??0)>0})),
+      faces:m.faceGroups.map((g,i)=>({...g,...faceInfo.get(g.faceId),key:i+1,bodyKeys:owners.face.get(g.faceId)??[]})),volume:Math.abs(measureVolume(s)),area:measureArea(s)};
   }
   function samplePart(){
     const f=makePolygon([[0,0,0],[13,0,0],[26,3,0],[33,8,0],[33,24,0],[0,24,0]]), dir=new Vector([0,0,8]);
@@ -166,7 +194,7 @@ export async function createStepSession(wasm){
   }
   function select(s,m){
     shape=s;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));
-    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));return{model:m};
+    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));bodies=m.bodies;return{model:m};
   }
   function vertexEdit(keys,d){
     const corners=keys.map(k=>verts.get(k)).filter(Boolean);
@@ -219,6 +247,13 @@ export async function createStepSession(wasm){
       result.delete();return rounded;
     }catch(e){result?.delete();throw e;}
   }
+  function assertUntouchedBodies(candidate,scope){
+    const before=[...iterTopo(shape.wrapped,"solid")],after=[...iterTopo(candidate.wrapped,"solid")];
+    try{
+      for(const old of before)if(hash(old)!==scope.id&&!after.some(x=>old.IsSame(x)))
+        throw Error("The candidate would change an unselected body; select globally to review it.");
+    }finally{before.forEach(x=>x.delete());after.forEach(x=>x.delete());}
+  }
   async function run(op,d){
     if(op==="open"||op==="demo"||op==="sample"){
       if(op==="open"){
@@ -247,6 +282,13 @@ export async function createStepSession(wasm){
       if(!d.edges.length)throw Error("Select at least one solid edge or vertex.");
       if(d.edges.some(k=>!(d.target==="vertex"?verts:ids).has(k)))throw Error("Selection contains an unknown CAD key.");
       if(!chosen.size&&d.target!=="vertex")throw Error("Select at least one solid edge.");
+      const scope=d.bodyKey===undefined?null:bodies.find(b=>b.key===d.bodyKey);
+      if(d.bodyKey!==undefined){
+        if(d.revision!==revision||!scope)throw Error("Body scope is stale or unknown; select from the current committed model.");
+        const entities=d.target==="vertex"?d.edges.map(k=>verts.get(k)):d.edges.map(k=>edgeInfo.get(ids.get(k)));
+        if(entities.some(e=>e?.bodyKeys?.length!==1||e.bodyKeys[0]!==scope.key))
+          throw Error("Selection is not exclusive to the chosen body.");
+      }
       if(d.mode==="flatillet"&&d.target!=="vertex")throw Error("Flatillet requires a vertex selection.");
       if(d.angle!==undefined&&(!Number.isFinite(d.angle)||d.angle<=0||d.angle>=90||![0,1].includes(d.side??0)))
         throw Error("Choose a chamfer angle between 0° and 90°.");
@@ -262,8 +304,8 @@ export async function createStepSession(wasm){
           d.mode==="chamfer"&&d.angle!==undefined&&d.angle!==45?bevelEdit(chosen,d.size,0,d.angle,d.side):
           shape[d.mode](e=>chosen.has(e.hashCode)?d.size:null);
         if(s.isSame(shape))throw Error("No change");
-        validate(s);m=read(s);
-      }catch(e){s?.delete();throw Error("No valid "+d.mode+". "+(d.target==="vertex"&&e instanceof Error?e.message:"Try a smaller value or fewer edges."));}
+        validate(s);if(scope)assertUntouchedBodies(s,scope);m=read(s);
+      }catch(e){s?.delete();throw Error("No valid "+d.mode+". "+((scope||d.target==="vertex")&&e instanceof Error?e.message:"Try a smaller value or fewer edges."));}
       if(op==="preview"){s.delete();m.revision=null;return{model:m,usedSize:d.size};}
       past.push(shape);if(past.length>20)past.shift().delete();
       clear(future);return {...select(s,m),usedSize:d.size};

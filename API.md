@@ -64,6 +64,19 @@ incomplete wires are marked and not offered for boundary selection. Closed
 circular edges expose exact analytic radius and center, not an estimated
 circle from tessellation. Unknown/singular metadata can be omitted. Face
 selection is inspection-only: use a complete wire's edges for a finish.
+The `bodies` array records each native solid's model-local key, same-shape ID
+and exact volume. Each face, edge and vertex has a `bodyKeys` array of all
+solid owners; missing ownership is empty, and shared topology has multiple
+keys. Browser selection scopes require exactly one owner; global selection
+still includes all entities. Supply `FinishRequest.bodyKey` with the current
+revision to require exclusive ownership. A scoped candidate is rejected
+if any other native solid is not retained by OCCT's `IsSame` equality. This is
+conservative: a builder that recreates an untouched solid will be refused,
+even if it preserves its dimensions. The full model remains visible and
+exported; this does not preserve arbitrary STEP assembly product names or
+define persistent part identifiers. Edge `seam` is detected using the
+native two-pcurve seam test on adjacent faces; a `closed` circular rim is
+different and has its own analytic radius.
 The remesh operation changes revision but retains native shape identities
 for the unchanged geometry; edits and STEP reload may not. Render data is
 not a substitute for the B-rep: the geometry in an exported STEP file comes
@@ -73,6 +86,14 @@ from the session's CAD solid, not these arrays.
 They take the model's topology and a selected key, with optional maximum
 `turn` (degrees), `limit` (edges), `reach` (mm), minimum `crease` (degrees),
 `both` (two directions) and `branch` (stop on a fork).
+`traceChainDetailed` and `traceVertexChainDetailed` return `{keys,stops}`
+with stop reasons, optional vertex/edge keys and candidate continuations.
+Branches may follow the unique straightest edge if the branch option is off,
+but equal tangents, parametric seams, and undirected vertex forks never pick
+an arbitrary continuation. A vertex with two possible directions and
+one-direction mode must be resolved by choosing a seed edge. Closed analytic
+rings do not need to extend; a detected closed loop stops at its seed.
+The original array-returning helpers remain available.
 
 An invalid import or edit rejects without replacing the current solid or
 clearing history. Call `dispose()` to release a document, including its
