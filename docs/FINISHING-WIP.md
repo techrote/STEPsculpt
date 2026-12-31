@@ -623,3 +623,68 @@ passed. Two locked source builds byte-identical, 10,907,876 bytes;
 SHA256 `e91ba1168be6403557b987e706447888558f82a0c1fbd9f3a6edc5f4d3ef0199`.
 No dependencies, licensing, actual private CAD, or Windows interactive
 qualification.
+
+### 2026-12-31 — native sectional region area
+
+Parent `d4d27d195eb8a0c2251e189ca6c7d9fb9fdd5cd4`, tree
+`97bd32e90413428c75deee2117f8cf96099330b4`. The original section
+returned native curve lengths but did not measure enclosed material.
+An independent non-destructive OCCT BRepAlgoAPI_Common against a
+bounded analytic planar face returns the actual trimmed sectional
+faces of each native solid. The face's conservative square covers
+the projected exact native B-rep bounding box, not the display mesh;
+its origin is at the projected model center. Native result topology,
+plane, finite positive surface area, current body IDs and summed area
+are verified. Holes and multiple disjoint sectional faces are native,
+not inferred from tessellated curve samples. Each body is measured
+separately: sum counts overlapping bodies separately, not a union.
+A tangent line/point can have zero area; coplanar exterior surface
+contact can have area but not thickness. The native face count is
+not a connected-component count. Bound area operation to 32 bodies /
+4096 native region faces. If any member fails, refuse the area receipt
+and retain prior ordinary curve-only inspection, never report a
+partial sum. No display cap, thickness, selection key, edit, history
+entry, or alteration of retained full STEP/STL is introduced.
+
+Native OCCT WASM, Node24.24.0, exact locked npm dependencies:
+**72/72** region checks. The 12×8×4 bored plate with Ø4 through hole
+has Z=0 area 83.43362938564 mm², X=0 two native faces totaling 16 mm²;
+coplanar exterior area 83.43362938564 mm²; outside 0 and cylindrical
+tangency 0 with native curves retained. Tilted translated specimen
+(1400,-700,900) and remesh preserve the area; complete STEP roundtrip
+preserves original body, volume and face count, and no undo entry.
+Compound separate intersected bodies 16+16 with third off-plane 0;
+overlapping bodies intentionally sum to 32 rather than union 24.
+33-body area refusal retains 132 native edges and length 132.
+Retained native axis 25, inclined 163, inspection 170, clearance 27,
+witness presentation 26, and independent sessions/STEP roundtrips passed.
+
+Two independent cloud source builds byte-identical: 10,912,443
+bytes, SHA256 `01bca65f432f903ac30ea4178c276d06cf161687fcd9196d07a02733d7ecef4b`.
+The cloud official browser-shell download was unavailable (HTTP 403/400);
+the prior independently installed DevRig Chrome enabled a private
+Windows qualification instead. Source checkout exact parent, source
+patch and locked packages independently verified. Its HTML template
+used checkout CRLF; after LF normalization, generated artifact had
+equal length but a different gzip platform byte (0x0a Windows vs
+0x03 Linux). Changing **only** that gzip metadata byte in the isolated
+test artifact reproduced the exact cloud SHA256. No production build
+script changes; cross-platform fresh builds without normalization
+are not claimed to be byte-identical.
+
+Actual DevRig Chrome 159.0.8154.113, Playwright Core 1.66.1, headless
+offline file, 1250×900. The exact-hash HTML passed ordinary section
+controls on bored stock: 83.4336 mm² Z, 16.0000 X, outside 0.0000,
+flipped halves visually distinct, editing/picking guards, full
+independently reimported STEP, remesh invalidation, restored viewport
+selection. Separate two-box STEP uploaded through ordinary UI:
+32.0000 mm² total, explicit overlap caveat and Body 1/2 each 16.0000.
+Both full screenshots reviewed; the cyan contours and native area
+label are clear without a display cap. Zero page errors or HTTP
+requests. Private software-rendered browser only, no human manual UI,
+owner foreground or hardware FPS claim. Screenshot SHA256:
+bored `710c9e94dc7d0abb56b4f7fd5f32f620369bc68e5dc0523a727d07619b7a1454`,
+compound `c1891b637ed930af195f3a4253bb767a177b87828ada1bd97b0c3002a57b10f7`.
+No dependency, kernel package or license change. Next: section
+thickness remains separate, or scoped region selection/measurement
+workflow with explicit native ownership.

@@ -124,11 +124,31 @@ function showSection(receipt){
     receipt.offset!==Number($("section-offset").value)||!Number.isFinite(receipt.length)||receipt.length<0||
     n?.length!==3||!n.every(Number.isFinite)||Math.abs(Math.hypot(...n)-1)>1e-7||
     !Number.isFinite(coordinate)||!receipt.segments.every(Number.isFinite))throw Error("Stale or invalid section receipt.");
+  const region=receipt.region;
+  let areaFacts="";
+  if(region?.status==="measured"){
+    const parts=region.parts,current=state.model.bodies??[];
+    if(!Number.isFinite(region.total)||region.total<0||!Array.isArray(parts)||parts.length!==current.length||
+      new Set(parts.map(p=>p.bodyKey)).size!==parts.length||
+      parts.some(p=>!current.some(b=>b.key===p.bodyKey)||!Number.isFinite(p.area)||p.area<0||
+        !Number.isInteger(p.faces)||p.faces<0||(p.area===0)!==(p.faces===0))||
+      Math.abs(parts.reduce((sum,p)=>sum+p.area,0)-region.total)>1e-7*Math.max(1,region.total))
+      throw Error("Invalid native section area receipt.");
+    const present=parts.filter(p=>p.faces>0);
+    areaFacts=" · "+region.total.toFixed(4)+" mm² native plane intersection area";
+    if(parts.length>1){
+      areaFacts+=" (sum of body areas; overlap counts separately)";
+      if(present.length)areaFacts+=" · "+present.slice(0,6).map(p=>"Body "+p.bodyKey+": "+p.area.toFixed(4)+" mm²").join(", ")+
+        (present.length>6?", +"+(present.length-6)+" bodies":"");
+    }
+    areaFacts+="; coplanar surface contact may have area, not thickness";
+  }else if(region?.status==="unavailable"&&typeof region.reason==="string")areaFacts=" · Area unavailable: "+region.reason;
+  else throw Error("Invalid native section area receipt.");
   state.section=receipt;
   geometry(sectionContour,receipt.segments);sectionClip();
   $("section-facts").textContent=receipt.edges.length+" native section edges · "+receipt.length.toFixed(4)+
     " mm total curve length"+(receipt.edges.length===0?" · no section curves at this plane":"")+
-    (axis==="face"?" · from Face "+ref.key+" at signed "+receipt.offset+" mm":"")+". Cyan curves approximate native geometry for display; no new CAD edges are selectable.";
+    (axis==="face"?" · from Face "+ref.key+" at signed "+receipt.offset+" mm":"")+areaFacts+". Cyan curves approximate native geometry for display; no new CAD edges are selectable.";
 }
 // A view-only overlay of native witness points; never attach to the CAD mesh,
 // pick candidates, or STL export. A contrasting outline remains visible over

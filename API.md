@@ -129,16 +129,27 @@ normal from its analytic supporting plane. The native session resolves the
 plane from the key, never accepts arbitrary display normals, and rejects
 curved, unknown or stale references. The reference defines a plane through
 all bodies rather than an exclusive body filter. Returns
-`{revision, axis, offset, normal, coordinate, faceKey?, edges, length, segments}`,
+`{revision, axis, offset, normal, coordinate, faceKey?, edges, length, segments, region}`,
 where the normalized XYZ vector and signed coordinate define
 `dot(normal, point) = coordinate` in model space. `faceKey` is present only for
 face-reference requests. Each edge includes native curve kind and length;
 total length sums the native section edges (not necessarily a single connected loop).
 `segments` holds paired XYZ points in a Float32Array for display only.
 An empty intersection reports zero section edges, length and segments.
+The read-only `region` receipt is either
+`{status:"measured", total, parts:[{bodyKey, area, faces}]}` or
+`{status:"unavailable", reason}`. Area is native mm² from independent
+non-destructive OCCT solid/plane-face common operations, including voids,
+disjoint regions and coplanar face intersection. `faces` is a native face
+count, not a connected-component count. Body identities are current-revision
+only; the total sums their individual areas (overlap counts separately),
+not the assembly union. A tangent edge/point may have zero area; an exterior
+coplanar face has area but no thickness. Invalid native region or more than
+32 bodies / 4096 region faces refuses the whole area calculation while
+preserving the ordinary curve inspection. No triangle-derived area.
 Stale revisions, invalid/nonfinite offsets, excessive complexity and
 unresolved native intersections are refused. No edits, history event,
-selection keys, cap, area calculation or clipping geometry in STEP export.
+selection keys, cap, thickness calculation or clipping geometry in STEP export.
 
 ### Native bore finishes
 

@@ -599,6 +599,73 @@ export async function createStepSession(wasm){
       return {revision,distance,points,solutions};
     }finally{tool?.delete();found.forEach(e=>e?.delete());}
   }
+  // Independent planar B-rep common, not polygon area from section samples.
+  // Measure each native solid separately; intersecting bodies can double-count
+  // by design. Do not label that sum as an assembly union or material thickness.
+  function sectionArea(n,coordinate){
+    const unavailable=reason=>({status:"unavailable",reason});
+    if(!bodies.length||bodies.length>32)return unavailable("Area is limited to 1–32 native solid bodies.");
+    let bounds,areaPlane,location,builder,patch;
+    try{
+      bounds=shape.boundingBox;
+      const [lo,hi]=bounds.bounds,center=lo.map((v,i)=>v/2+hi[i]/2);
+      const radius=norm(sub(hi,lo))/2;
+      if(!lo.concat(hi,center).every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||radius>1e9)
+        return unavailable("Native bounds are outside the supported area range.");
+      // Every point of the native bounding box projects inside this square.
+      // Centering on the projected model center avoids huge local UV values
+      // for translated parts; no triangulation or arbitrary fixed crop.
+      const origin=center.map((v,i)=>v+n[i]*(coordinate-dot(n,center)));
+      const span=radius+Math.max(1,radius*.01);
+      if(!origin.every(Number.isFinite)||!Number.isFinite(span))return unavailable("Invalid area plane bounds.");
+      areaPlane=new oc.gp_Pln(...n,-coordinate);
+      location=new oc.gp_Pnt(...origin);areaPlane.SetLocation(location);
+      builder=new oc.BRepBuilderAPI_MakeFace(areaPlane,-span,span,-span,span);
+      if(!builder.IsDone())return unavailable("Native bounded plane could not be constructed.");
+      patch=builder.Face();
+      const parts=[],seen=new Set();let faceCount=0;
+      for(const solid of iterTopo(shape.wrapped,"solid")){
+        let args,tools,common,result,check;
+        try{
+          const owner=bodies.find(b=>b.id===hash(solid));
+          if(!owner||seen.has(owner.key))throw Error("Ambiguous solid identity.");
+          seen.add(owner.key);
+          args=new oc.NCollection_List_TopoDS_Shape();args.Append(solid);
+          tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(patch);
+          common=new oc.BRepAlgoAPI_Common();
+          common.SetArguments(args);common.SetTools(tools);
+          common.SetNonDestructive(true);common.SetToFillHistory(false);common.Build();
+          if(!common.IsDone()||common.HasErrors())throw Error("Native common failed.");
+          result=common.Shape();let area=0,faces=0;
+          if(!result.IsNull()){
+            check=new oc.BRepCheck_Analyzer(result,true,false,false);
+            if(!check.IsValid())throw Error("Invalid native common topology.");
+            for(const item of iterTopo(result,"face")){
+              const f=castAndDelete(item);let surface,support,point,normal;
+              try{
+                if(++faceCount>4096||f.geomType!=="PLANE")throw Error("Unsupported native region.");
+                surface=f.surface;support=surface.wrapped.Plane();point=support.Location();normal=f.normalAt();
+                const fn=normal.toTuple(),p=[point.X(),point.Y(),point.Z()];
+                if(!fn.concat(p).every(Number.isFinite)||Math.abs(Math.abs(dot(n,fn))-1)>1e-7||
+                  Math.abs(dot(n,p)-coordinate)>1e-5+Number.EPSILON*Math.abs(coordinate)*64)
+                  throw Error("Unverified region plane.");
+                const measure=measureArea(f);
+                if(!Number.isFinite(measure)||measure<=0)throw Error("Invalid native region area.");
+                area+=measure;faces++;
+              }finally{normal?.delete();point?.delete();support?.delete();surface?.delete();f.delete();}
+            }
+          }
+          if(!Number.isFinite(area))throw Error("Invalid area sum.");
+          parts.push({bodyKey:owner.key,area,faces});
+        }finally{check?.delete();result?.delete();common?.delete();tools?.delete();args?.delete();solid.delete();}
+      }
+      const total=parts.reduce((sum,p)=>sum+p.area,0);
+      if(parts.length!==bodies.length||!Number.isFinite(total))throw Error("Incomplete solid area.");
+      parts.sort((a,b)=>a.bodyKey-b.bodyKey);
+      return {status:"measured",total,parts};
+    }catch{return unavailable("Native sectional faces could not be validated.");}
+    finally{patch?.delete();builder?.delete();location?.delete();areaPlane?.delete();bounds?.delete();}
+  }
   // Intersect the committed B-rep with an analytic infinite plane. The
   // result is read-only topology: edge lengths are native, polylines are
   // a bounded display approximation, never exported or made selectable.
@@ -624,7 +691,7 @@ export async function createStepSession(wasm){
     try{
       plane=new oc.gp_Pln(...n,-coordinate);
       tool=new oc.BRepAlgoAPI_Section(shape.wrapped,plane,false);
-      tool.Approximation(false);tool.Build();
+      tool.SetNonDestructive(true);tool.Approximation(false);tool.Build();
       if(!tool.IsDone())throw Error("Native section could not be resolved.");
       result=tool.Shape();
       if(!result.IsNull())for(const item of iterTopo(result,"edge")){
@@ -647,7 +714,7 @@ export async function createStepSession(wasm){
           edges.push({kind,length});
         }finally{e.delete();}
       }
-      return {revision,axis:d.axis,offset:d.offset,normal:n,coordinate,...(d.axis==="face"?{faceKey:d.faceKey}:{}),edges,length:edges.reduce((a,e)=>a+e.length,0),segments:Float32Array.from(segments)};
+      return {revision,axis:d.axis,offset:d.offset,normal:n,coordinate,...(d.axis==="face"?{faceKey:d.faceKey}:{}),edges,length:edges.reduce((a,e)=>a+e.length,0),segments:Float32Array.from(segments),region:sectionArea(n,coordinate)};
     }finally{result?.delete();tool?.delete();plane?.delete();}
   }
   async function run(op,d){

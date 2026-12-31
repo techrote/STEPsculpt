@@ -107,6 +107,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 - `node tests/section-face-browser.cjs <playwright-core directory> <Chromium executable>` tests physical planar-face picking, reference snapshot, signed offset, visual flip, unchanged STEP export and remesh invalidation offline.
 - `node tests/section.mjs` verifies actual OCCT section curve lengths, bored plate and compound sections, stale/invalid requests, empty section, remesh invariance and STEP reimport.
 - `node tests/section-browser.cjs <playwright-core directory> <Chromium executable>` exercises clipped halves, native contour display, editing guards, export, remesh and restored picking offline.
+- `node tests/section-area.mjs` checks true native per-body sectional area, voids, tangent and coplanar cases, inclined planes, overlapping-body sum, bounded refusal and STEP/history immutability.
 - `node tests/clearance.mjs` checks native trimmed distances, witness coordinates, scope/revision guards, and untouched history/export.
 - `node tests/clearance-display.mjs` checks actual OCCT witness presentation, contact semantics, stale revisions and malformed receipts.
 - `node tests/orthographic-browser.cjs <playwright-core directory> <Chromium executable>` exercises all axis views, physical edge/vertex picking, native chamfer and an inclined planar normal in the offline application.

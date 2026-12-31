@@ -11,8 +11,8 @@ must produce a validated CAD solid and a usable STEP round trip.
   explicit branch/tie/parametric seam/closed loop diagnostics.
   Finite native face/edge pair clearance and orthographic axis/planar
   normal views are implemented and browser-qualified. Axis-plane and native selected-planar-face offset section inspection with
-  flip/uncapped clipped viewport are implemented. Still open: user-defined
-  non-face arbitrary plane, section-region area/thickness analysis and
+  flip/uncapped clipped viewport and native per-body plane intersection area are implemented. Still open: user-defined
+  non-face arbitrary plane, section thickness analysis and
   large assembly navigation.
 - **B — Native finishing.** Expand chain/corner coverage, robust rolling-ball
   blends, asymmetric/angled bevels and compound chamfillets/flatillets.
