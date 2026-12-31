@@ -15,7 +15,7 @@ const state={model:null,chosen:new Set(),target:"edge",bodyKey:null,mode:"chamfe
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
 let renderer;
 try {renderer=new T.WebGLRenderer({antialias:true});}catch(e){say("This browser cannot start WebGL 2.",true);throw e;}
-renderer.setClearColor("#162028");renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));view.prepend(renderer.domElement);
+renderer.localClippingEnabled=true;renderer.setClearColor("#162028");renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));view.prepend(renderer.domElement);
 const scene=new T.Scene(),perspective=new T.PerspectiveCamera(42,1,.01,100000),orthographic=new T.OrthographicCamera(-1,1,1,-1,.01,100000);
 let cam=perspective,orbit,viewDirection=null,viewSpan=1;
 cam.up.set(0,0,1);cam.position.set(42,-55,44);
@@ -68,6 +68,36 @@ function emphasis(color,width,order){
   group.visible=false;return group;
 }
 const selected=emphasis("#ffca76",8,3);
+const sectionContour=emphasis("#7ceefc",3,11);
+function clearSection(){
+  state.section=null;sectionContour.visible=false;
+  solid.material.clippingPlanes=[];outline.material.clippingPlanes=[];
+  $("section-facts").textContent="";
+}
+function sectionClip(){
+  if(!state.section)return;
+  const n=new T.Vector3();n.setComponent(["x","y","z"].indexOf(state.section.axis),$("section-flip").checked?1:-1);
+  const plane=new T.Plane(n,$("section-flip").checked?-state.section.offset:state.section.offset);
+  solid.material.clippingPlanes=[plane];outline.material.clippingPlanes=[plane];
+}
+function sectionOffset(){
+  if(!state.model)return;
+  solid.geometry.computeBoundingBox();
+  const i=["x","y","z"].indexOf($("section-axis").value),box=solid.geometry.boundingBox;
+  const lo=box.min.getComponent(i),hi=box.max.getComponent(i);
+  $("section-offset").value=String((lo+hi)/2);
+  $("section-range").textContent="Model bounds: "+lo.toFixed(2)+" … "+hi.toFixed(2)+" mm";
+}
+function showSection(receipt){
+  if(receipt.revision!==state.model?.revision||receipt.axis!==$("section-axis").value||
+    receipt.offset!==Number($("section-offset").value)||!Number.isFinite(receipt.length)||receipt.length<0||
+    !receipt.segments.every(Number.isFinite))throw Error("Stale or invalid section receipt.");
+  state.section=receipt;
+  geometry(sectionContour,receipt.segments);sectionClip();
+  $("section-facts").textContent=receipt.edges.length+" native section edges · "+receipt.length.toFixed(4)+
+    " mm total curve length"+(receipt.edges.length===0?" · no section curves at this plane":"")+
+    ". Cyan curves approximate native geometry for display; no new CAD edges are selectable.";
+}
 // A view-only overlay of native witness points; never attach to the CAD mesh,
 // pick candidates, or STL export. A contrasting outline remains visible over
 // both the highlighted selection and the solid.
@@ -111,7 +141,7 @@ const marker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#b
 const pickedMarker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#ffca76",size:10,sizeAttenuation:false,depthTest:false}));
 pickedMarker.renderOrder=5;
 outline.renderOrder=1;selected.renderOrder=3;hover.renderOrder=4;
-scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker,clearanceLine,clearanceEnds);
+scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker,clearanceLine,clearanceEnds,sectionContour);
 new ResizeObserver(()=>{
   renderer.setSize(view.clientWidth,view.clientHeight,false);projection();
 }).observe(view);
@@ -154,6 +184,11 @@ function ui(){
   $("mode-help").hidden=face&&state.mode!=="recess";
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
   $("undo").disabled=b||!m?.undo;$("redo").disabled=b||!m?.redo;
+  const sliced=!!state.section;
+  for(const k of ["section-axis","section-offset","section-run"])$(k).disabled=b||!m||!!state.preview;
+  $("section-exit").disabled=b||!sliced;$("section-flip").disabled=b||!sliced;
+  for(const k of ["select-edge","select-vertex","select-face"])$(k).disabled=b||sliced;
+  if(sliced)for(const k of ["edge-list","all","clear","extend","body-filter","apply","preview","clearance","outer-boundary","inner-boundary","patch-boundary","face-view"])$(k).disabled=true;
   $("count").textContent=n+" selected";
   for(const o of $("edge-list").options)o.selected=state.chosen.has(+o.value);
 }
@@ -220,7 +255,7 @@ function refresh(){
   ui();
 }
 function display(m,reframe=false){
-  unpreview();state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);
+  clearSection();unpreview();state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);sectionOffset();
   clearChainDiagnostics();updateBodySelector();relist();
   $("metrics").textContent=m.edges.length+" CAD edges · "+m.volume.toLocaleString(undefined,{maximumFractionDigits:4})+" mm³ · "+m.bodies.length+(m.bodies.length===1?" body":" bodies");
   solid.geometry.computeBoundingBox();const s=solid.geometry.boundingBox.getSize(new T.Vector3()).toArray();
@@ -232,7 +267,7 @@ const a=new T.Vector3(),b=new T.Vector3(),pt=new T.Vector3(),cursor=new T.Vector
 // Euclidean distance from the central camera incorrectly occludes off-axis vertices.
 const pickDepth=p=>cam===perspective?p.distanceTo(cam.position):depthVector.copy(p).sub(ray.ray.origin).dot(ray.ray.direction);
 function pick(x,y){
-  const m=state.model,vertex=state.target==="vertex",face=state.target==="face";if(!m||state.busy||state.preview||(!outline.visible&&!vertex&&!face))return null;
+  const m=state.model,vertex=state.target==="vertex",face=state.target==="face";if(!m||state.busy||state.preview||state.section||(!outline.visible&&!vertex&&!face))return null;
   const rect=renderer.domElement.getBoundingClientRect(),pts=m.lines;
   cursor.set(x/rect.width*2-1,1-y/rect.height*2);ray.setFromCamera(cursor,cam);
   if(face){
@@ -381,6 +416,17 @@ for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["
   $("select-edge").click();state.chosen=new Set(keys);refresh();
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":kind==="patch"?"patch perimeter":"inner rim")+" CAD edge(s).");
 };
+$("section-axis").onchange=()=>{clearSection();sectionOffset();ui();};
+$("section-offset").oninput=()=>{clearSection();ui();};
+$("section-flip").onchange=sectionClip;
+$("section-exit").onclick=()=>{clearSection();refresh();say("Section closed. Full solid restored.");};
+$("section-run").onclick=()=>act("Computing native section…",async()=>{
+  clearSection();clearClearance();
+  if(!$("section-offset").value.trim())throw Error("Enter a section offset in millimeters.");
+  const receipt=await send("section",{revision:state.model.revision,axis:$("section-axis").value,offset:Number($("section-offset").value)});
+  state.chosen.clear();clearChainDiagnostics();refresh();
+  showSection(receipt);say("Native section ready. Inspection only; solid unchanged.");
+});
 $("clearance").onclick=()=>act("Measuring native clearance…",async()=>{
   clearClearance();
   const receipt=await send("measure",{revision:state.model.revision,target:state.target,keys:[...state.chosen],...(state.bodyKey===null?{}:{bodyKey:state.bodyKey})});

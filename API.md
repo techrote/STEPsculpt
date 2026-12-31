@@ -119,6 +119,19 @@ clearing history. Call `dispose()` to release a document, including its
 history. It waits for queued operations and rejects new ones. The shared
 WASM engine remains loaded for subsequent documents.
 
+### Read-only section inspection
+
+`execute("section", {revision, axis: "x" | "y" | "z", offset})` intersects the
+current committed B-rep with the infinite analytic plane at the given model
+coordinate (mm) using OCCT. Returns `{revision, axis, offset, edges, length,
+segments}`. Each edge includes native curve kind and length; total length
+sums the native section edges (not necessarily a single connected loop).
+`segments` holds paired XYZ points in a Float32Array for display only.
+An empty intersection reports zero section edges, length and segments.
+Stale revisions, invalid/nonfinite offsets, excessive complexity and
+unresolved native intersections are refused. No edits, history event,
+selection keys, cap, area calculation or clipping geometry in STEP export.
+
 ### Native bore finishes
 
 A recognized `Edge.bore` describes a single complete circular rim shared by

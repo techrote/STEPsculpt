@@ -599,6 +599,44 @@ export async function createStepSession(wasm){
       return {revision,distance,points,solutions};
     }finally{tool?.delete();found.forEach(e=>e?.delete());}
   }
+  // Intersect the committed B-rep with an analytic infinite plane. The
+  // result is read-only topology: edge lengths are native, polylines are
+  // a bounded display approximation, never exported or made selectable.
+  function section(d){
+    if(d.revision!==revision)throw Error("Section is stale; inspect the current committed solid.");
+    if(!["x","y","z"].includes(d.axis)||!Number.isFinite(d.offset)||Math.abs(d.offset)>1e9)
+      throw Error("Choose a model axis and finite section offset in millimeters.");
+    const i=["x","y","z"].indexOf(d.axis),n=[0,0,0];n[i]=1;
+    let plane,tool,result;const edges=[],segments=[];
+    try{
+      plane=new oc.gp_Pln(...n,-d.offset);
+      tool=new oc.BRepAlgoAPI_Section(shape.wrapped,plane,false);
+      tool.Approximation(false);tool.Build();
+      if(!tool.IsDone())throw Error("Native section could not be resolved.");
+      result=tool.Shape();
+      if(!result.IsNull())for(const item of iterTopo(result,"edge")){
+        const e=castAndDelete(item);
+        try{
+          const length=e.length,kind=e.geomType;
+          if(!Number.isFinite(length)||length<0)throw Error("Invalid native section edge.");
+          if(length<=1e-9)continue;
+          if(edges.length>=16000||segments.length>=600000)throw Error("Section is too complex; export fewer bodies.");
+          const divisions=kind==="LINE"?1:64;
+          let previous;
+          for(let k=0;k<=divisions;k++){
+            const v=e.pointAt(k/divisions);
+            let point;try{point=v.toTuple();}finally{v.delete();}
+            if(!point.every(Number.isFinite)||Math.abs(point[i]-d.offset)>1e-5+Number.EPSILON*Math.abs(d.offset)*64)
+              throw Error("Native section point is outside the requested plane.");
+            if(previous)segments.push(...previous,...point);
+            previous=point;
+          }
+          edges.push({kind,length});
+        }finally{e.delete();}
+      }
+      return {revision,axis:d.axis,offset:d.offset,edges,length:edges.reduce((a,e)=>a+e.length,0),segments:Float32Array.from(segments)};
+    }finally{result?.delete();tool?.delete();plane?.delete();}
+  }
   async function run(op,d){
     if(op==="open"||op==="demo"||op==="sample"){
       if(op==="open"){
@@ -613,6 +651,7 @@ export async function createStepSession(wasm){
     }
     if(!shape)throw Error("Open a STEP solid first.");
     if(op==="measure")return clearance(d);
+    if(op==="section")return section(d);
     if(op==="remesh"){
       if(![.01,.04,.15].includes(d.tolerance))throw Error("Unknown display quality.");
       const before={...options};

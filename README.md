@@ -73,6 +73,8 @@ Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo/redo, O opens, F frames.
 **Appearance** sets independent interface and viewport palettes. Hover or focus
 the question marks for parameter explanations.
 
+**Section inspection** draws a native committed-solid intersection at the chosen X, Y or Z model coordinate (mm). Choose Inspect section to clip one visual half and show the native section curves in cyan; flip the kept side without recomputing. Native curve count and total length are reported; cyan display curves are sampled, and the clipped view is uncapped, not an edited solid or area measurement. Selection and finishing are disabled until Exit section or a model/plane change. STEP/STL exports still contain the complete solid.
+
 ### Limits
 
 Plain STEP Part 21 files up to 32 MiB. STEP is the only input; use EdgeCraft
@@ -101,6 +103,8 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
+- `node tests/section.mjs` verifies actual OCCT section curve lengths, bored plate and compound sections, stale/invalid requests, empty section, remesh invariance and STEP reimport.
+- `node tests/section-browser.cjs <playwright-core directory> <Chromium executable>` exercises clipped halves, native contour display, editing guards, export, remesh and restored picking offline.
 - `node tests/clearance.mjs` checks native trimmed distances, witness coordinates, scope/revision guards, and untouched history/export.
 - `node tests/clearance-display.mjs` checks actual OCCT witness presentation, contact semantics, stale revisions and malformed receipts.
 - `node tests/orthographic-browser.cjs <playwright-core directory> <Chromium executable>` exercises all axis views, physical edge/vertex picking, native chamfer and an inclined planar normal in the offline application.

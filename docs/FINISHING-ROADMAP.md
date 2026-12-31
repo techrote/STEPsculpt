@@ -10,8 +10,9 @@ must produce a validated CAD solid and a usable STEP round trip.
   membership, exclusive scoped selection and guarded scoped operations,
   explicit branch/tie/parametric seam/closed loop diagnostics.
   Finite native face/edge pair clearance and orthographic axis/planar
-  normal views are implemented and browser-qualified. Still open:
-  section inspection and large assembly navigation.
+  normal views are implemented and browser-qualified. Axis-plane native section inspection with flip/uncapped clipped
+  viewport is implemented. Still open: arbitrary planar sections,
+  section-region area/thickness analysis and large assembly navigation.
 - **B — Native finishing.** Expand chain/corner coverage, robust rolling-ball
   blends, asymmetric/angled bevels and compound chamfillets/flatillets.
   Preserve committed geometry on failure; define exact failure and fallback

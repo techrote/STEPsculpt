@@ -542,3 +542,38 @@ Two independent `npm run build` outputs compared byte-for-byte identical:
 10,899,836 bytes, SHA256 `8e5da258f21c9928f641bc7ebbc5fbbae064297b5039a5ba2d0b0222b0c6e5d8`.
 No CAD kernel/dependency/license change. Section slicing and Windows
 interactive qualification are still open; no claim of native sectioning.
+
+### 2026-12-31 — native axis-plane section inspection
+
+Parent `21dd13cd72dfb70a4dc1163715cc9c64c5c0709b`, tree
+`548530f21a30b44200f991598f769c386f0cf859`. Instead of treating triangles
+as CAD, `BRepAlgoAPI_Section` intersects the committed native shape with
+an analytic infinite axis plane. Native edge kinds and lengths are
+reported; paired sampled curve segments supply a cyan display overlay.
+The X/Y/Z coordinate, default midpoint, flip and uncapped one-sided
+visual clipping support inspection of bore interiors. No face cap,
+enclosed section area, arbitrary inclined plane, measurement of thickness,
+new selectable edge or model edit is claimed. Picking and finishing are
+disabled while sectioned; exiting, changing plane or replacing the
+model clears the slice. STEP/STL keep full committed geometry; scope and
+revision remain conservative. No dependencies or licensing changed.
+
+Native WASM fixture **25/25**: 12×8×4 plate with Ø4 through bore,
+Z=0 section five analytic edges including one native circle, total
+52.5663706 mm; X=0 eight edges, total 24 mm; separate two-box section
+eight edges, 32 mm; empty section, nonfinite/stale refusals, exact
+native curve coordinates, no history events, remesh invariant, STEP
+round-trip. Retained native inspection **170**, finite clearance **27**
+and witness presentation **26** checks passed.
+
+Actual offline Chromium 141.0.7390.0 headless with Playwright Core 1.57.0:
+native bored-plate upload, Z/X section, opposite visible halves (both
+screenshots inspected), actual viewport clicks refused during inspection,
+ordinary selection/finish controls disabled, stock volume/history
+unchanged, exported complete STEP independently reimported to identical
+volume and face count, empty section, remesh invalidation, exit and
+physical viewport face picking restored. Zero page errors and HTTP
+requests. Two exact locked standalone builds identical, 10,904,882 bytes;
+SHA256 `5b792b2fbf0b712bfeb6f79b00e6ed75e819a2c8fc33e64c40d4006383760783`.
+Cloud-native WASM and real headless browser qualification; Windows
+interactive qualification remains separate.
