@@ -57,6 +57,7 @@ export interface Model {
 export interface StepSession {
   execute(command:"open", data:{file:ArrayBuffer|Uint8Array}):Promise<{model:Model}>;
   execute(command:"demo"|"sample"):Promise<{model:Model}>;
+  execute(command:"measure",data:{revision:number;target:"edge"|"face"|"vertex";keys:readonly number[];bodyKey?:number}):Promise<{revision:number;distance:number;points:[[number,number,number],[number,number,number]];solutions:number}>;
   execute(command:"export"):Promise<{file:Blob}>;
   execute(command:"edit"|"preview", data:FinishRequest):Promise<{model:Model;usedSize:number;usedDepth?:number}>;
   execute(command:"undo"|"redo"):Promise<{model?:Model}>;

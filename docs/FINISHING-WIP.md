@@ -432,3 +432,27 @@ standalone output. The digest and file size are recorded below after the
 final build. No engine geometry changes or new dependencies.
 
 Final standalone: 10891993 bytes; SHA256 eb70f7890b7341dc904b366a3c695bc543a16ae0e815389f5a63ea7bf0819781; duplicate build identical.
+
+### 2026-12-31 — finite native clearance
+
+Existing inspection measured supporting planes/lines and circle axes, not the
+actual trimmed distances. Two coplanar but disjoint box faces therefore gave
+zero plane separation although their finite edges are 3 mm apart. Added a
+guarded read-only OCCT BRepExtrema_DistShapeShape query with one closest-point
+pair, native returned witness count, current revision and optional exclusive
+body scope. The UI has an explicit Measure clearance button for two same-kind
+entities; results clear on selection/preview/model change. No mesh approximation
+or history entry; zero represents contact, not penetration depth. Mixed
+selection kinds and stale/unknown/duplicate/out-of-scope selections are refused.
+
+27 focused actual OCCT WASM assertions passed: disjoint coplanar faces, collinear
+finite edges and vertices with 3 mm gap, touching adjacent faces (zero), two
+circular rims 8 mm apart, witness coordinates, scope/revision guards, quality
+remesh, zero undo/redo entries and exported/reloaded compound geometry.
+All ten DOM-free native/pure test files passed, including 170 retained native
+inspection controls, 135 bore, 77 body-scope, 77 rounded recess, 53 circular
+recess, 44 recess, 34 vertex chain, native kernel and concurrent sessions.
+Both exact locked offline builds yielded 10,896,126 bytes, SHA-256
+05dee72f9b627913f77504e33b17e2c65076f32fd261cca382597d171694cbd7.
+No added dependency. Browser GUI/Windows qualification not performed; cloud
+native-WASM checks do not certify the interactive UI.

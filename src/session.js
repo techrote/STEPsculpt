@@ -15,7 +15,7 @@ function initialize(wasm){
 
 export async function createStepSession(wasm){
   const oc=await initialize(wasm);
-  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),boreInfo=new Map(),recessInfo=new Map(),bodies=[],revision=0;
+  let shape,ids=new Map(),verts=new Map(),faceInfoByKey=new Map(),edgeInfo=new Map(),boreInfo=new Map(),recessInfo=new Map(),bodies=[],revision=0;
   const past=[],future=[],options={tolerance:.04,angularTolerance:.2};
   const hash=e=>oc.ReplicadShapeHasher.HashCode(e,HASH_CODE_MAX);
   const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
@@ -374,7 +374,7 @@ export async function createStepSession(wasm){
     }
   }
   function select(s,m){
-    shape=s;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));
+    shape=s;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));faceInfoByKey=new Map(m.faces.map(f=>[f.key,f]));
     edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));boreInfo=new Map(m.edges.filter(e=>e.bore).map(e=>[e.key,e]));recessInfo=new Map(m.faces.filter(f=>f.recess||f.circularRecess||f.roundedRecess).map(f=>[f.key,f]));bodies=m.bodies;return{model:m};
   }
   function vertexEdit(keys,d){
@@ -565,6 +565,40 @@ export async function createStepSession(wasm){
       const result=candidate;candidate=null;return {s:result,m,depth};
     }finally{profile?.delete();dir?.delete();cutter?.delete();candidate?.delete();}
   }
+  // Native extrema on trimmed topology, independent of the display mesh.
+  function clearance(d){
+    if(d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
+    if(!["face","edge","vertex"].includes(d.target)||!Array.isArray(d.keys)||d.keys.length!==2||d.keys[0]===d.keys[1])
+      throw Error("Select two distinct CAD entities of the same kind.");
+    const entities=d.keys.map(k=>d.target==="face"?faceInfoByKey.get(k):d.target==="vertex"?verts.get(k):edgeInfo.get(ids.get(k)));
+    if(entities.some(e=>!e))throw Error("Selection contains an unknown CAD key.");
+    if(d.bodyKey!==undefined&&(!bodies.some(b=>b.key===d.bodyKey)||entities.some(e=>e.bodyKeys.length!==1||e.bodyKeys[0]!==d.bodyKey)))
+      throw Error("Selection is not exclusive to the chosen body.");
+    const wanted=entities.map(e=>d.target==="face"?e.faceId:d.target==="vertex"?e.id:e.edgeId);
+    if(wanted[0]===wanted[1])throw Error("Select distinct native topology.");
+    const found=[null,null];let tool;
+    try{
+      for(const item of iterTopo(shape.wrapped,d.target)){
+        const i=wanted.indexOf(hash(item));
+        if(i<0)item.delete();
+        else if(found[i]){item.delete();throw Error("Ambiguous native topology identity.");}
+        else found[i]=item;
+      }
+      if(found.some(e=>!e))throw Error("Could not resolve the selected native topology.");
+      tool=new oc.BRepExtrema_DistShapeShape();
+      tool.LoadS1(found[0]);tool.LoadS2(found[1]);
+      if(!tool.Perform()||!tool.IsDone()||tool.NbSolution()<1)throw Error("Native clearance could not be resolved.");
+      const distance=tool.Value(),solutions=tool.NbSolution(),points=[];
+      for(const get of ["PointOnShape1","PointOnShape2"]){
+        const p=tool[get](1);
+        try{points.push([p.X(),p.Y(),p.Z()]);}finally{p.delete();}
+      }
+      if(!Number.isFinite(distance)||distance<0||points.flat().some(n=>!Number.isFinite(n))||
+        Math.abs(Math.hypot(...sub(points[0],points[1]))-distance)>1e-6*Math.max(1,distance))
+        throw Error("Native clearance witness could not be verified.");
+      return {revision,distance,points,solutions};
+    }finally{tool?.delete();found.forEach(e=>e?.delete());}
+  }
   async function run(op,d){
     if(op==="open"||op==="demo"||op==="sample"){
       if(op==="open"){
@@ -578,6 +612,7 @@ export async function createStepSession(wasm){
       shape?.delete();clear(past);clear(future);return select(s,m);
     }
     if(!shape)throw Error("Open a STEP solid first.");
+    if(op==="measure")return clearance(d);
     if(op==="remesh"){
       if(![.01,.04,.15].includes(d.tolerance))throw Error("Unknown display quality.");
       const before={...options};
@@ -643,6 +678,7 @@ export async function createStepSession(wasm){
         if(data.file.byteLength>32*1024*1024)return Promise.reject(Error("Supply STEP bytes up to 32 MiB."));
         data={...data,file:new Uint8Array(data.file instanceof ArrayBuffer?new Uint8Array(data.file):data.file)};
       }
+      if(op==="measure")data={...data,keys:Array.isArray(data.keys)?[...data.keys]:[]};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{
         const result=await run(op,data);
@@ -655,7 +691,7 @@ export async function createStepSession(wasm){
     dispose(){
       if(closed)return queue;
       closed=true;
-      queue=queue.then(()=>{shape?.delete();shape=undefined;clear(past);clear(future);ids.clear();verts.clear();edgeInfo.clear();});
+      queue=queue.then(()=>{shape?.delete();shape=undefined;clear(past);clear(future);ids.clear();verts.clear();faceInfoByKey.clear();edgeInfo.clear();});
       return queue;
     }
   });

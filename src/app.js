@@ -74,6 +74,7 @@ function ui(){
   if(boreMode(state.mode)){const eligible=state.target==="edge"&&n===1&&m?.edges.some(e=>state.chosen.has(e.key)&&e.bore);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   $("face-tools").hidden=!face;
   for(const [k,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["patch-boundary","patch"]])$(k).disabled=b||!m||!face||!scopedBoundary(kind).length;
+  $("clearance").disabled=b||!m||n!==2||!!state.preview;
   $("selection-facts").textContent=selectionFacts(m,state.chosen,state.target).join(" · ");
   $("mode-help").hidden=face&&state.mode!=="recess";
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
@@ -128,6 +129,7 @@ function relist(){
   $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":"")+(g.recess?" · rectangular recess":g.circularRecess?" · circular recess":g.roundedRecess?" · rounded-rectangle recess":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
 }
 function refresh(){
+  $("clearance-facts").textContent="";
   unpreview();
   const vertex=state.target==="vertex",face=state.target==="face",v=(state.model?.vertices??[]).filter(inScope);
   geometry(selected,vertex?new Float32Array():linePoints(face?new Set(boundaryKeys(state.model,state.chosen,"all")):state.chosen));
@@ -232,7 +234,7 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      $("clearance-facts").textContent="";state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
       faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
@@ -301,6 +303,13 @@ for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["
   $("select-edge").click();state.chosen=new Set(keys);refresh();
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":kind==="patch"?"patch perimeter":"inner rim")+" CAD edge(s).");
 };
+$("clearance").onclick=()=>act("Measuring native clearance…",async()=>{
+  $("clearance-facts").textContent="";
+  const {distance,points,solutions}=await send("measure",{revision:state.model.revision,target:state.target,keys:[...state.chosen],...(state.bodyKey===null?{}:{bodyKey:state.bodyKey})});
+  const fmt=n=>Number(n.toPrecision(8)).toString();
+  $("clearance-facts").textContent="Trimmed minimum: "+fmt(distance)+" mm · witness "+points.map(p=>"("+p.map(fmt).join(", ")+")").join(" → ")+(solutions>1?" · one of "+solutions+" returned witnesses":"");
+  say("Native clearance measured. Solid unchanged.");
+});
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
   angle:Number($(["countersink","counterseat"].includes(state.mode)?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&state.mode!=="recess"&&$("clamp").checked};}
 for(const k of ["crease","turn","limit","reach","both","branch"])$(k).oninput=()=>{
@@ -310,7 +319,7 @@ for(const k of ["size","radius","angle","side","clamp","bore-depth","bore-angle"
 $("preview").onclick=()=>{
   if(state.preview){refresh();say("Preview dismissed. Solid unchanged.");return;}
   act("Building CAD preview.",async()=>{
-    const data=editData(),{model,usedSize,usedDepth}=await send("preview",data);drawModel(model);state.preview=true;updatePalette();
+    const data=editData(),{model,usedSize,usedDepth}=await send("preview",data);drawModel(model);$("clearance-facts").textContent="";state.preview=true;updatePalette();
     for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
     faceHighlight.visible=false;
     const delta=model.volume-state.model.volume;

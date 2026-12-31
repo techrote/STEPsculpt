@@ -40,6 +40,7 @@ responsive browser, run heavy session operations in a Worker; see the
 | `demo` / `sample` | None | Opens a rectangular block or test plate |
 | `preview` | FinishRequest | Candidate model and effective size, no commit |
 | `edit` | FinishRequest | Committed model and effective size; one undo entry |
+| `measure` | `{revision, target, keys: [keyA,keyB], bodyKey?}` (see below) | Native trimmed minimum distance and witness points |
 | `remesh` | `{tolerance: 0.01 | 0.04 | 0.15}`, in mm | New display geometry, unchanged analytic solid |
 | `undo` / `redo` | None | Restored model, or no model when history is empty |
 | `export` | None | Blob of the committed STEP document |
@@ -77,6 +78,18 @@ exported; this does not preserve arbitrary STEP assembly product names or
 define persistent part identifiers. Edge `seam` is detected using the
 native two-pcurve seam test on adjacent faces; a `closed` circular rim is
 different and has its own analytic radius. The UI patch-perimeter helper in src/inspection.js uses only complete native wire incidence: one selected incident face exposes an edge, two cancel it, and single-face parametric seams are omitted. Shared solid ownership, unsupported/non-manifold incidence, incomplete wires or unknown face keys refuse the entire selection. The whole closed shell has no exposed perimeter. It never welds coincident but independent native edges.
+The guarded read-only `measure` command requires exactly two distinct current
+committed keys of the same kind. It returns `{revision,distance,points,solutions}`
+where distance is in mm, points is a pair of model-coordinate XYZ triples in
+selection order, and solutions is the number of witnesses reported by OCCT.
+It uses BRepExtrema_DistShapeShape on the actual finite topology with the native
+default tolerance; it does not measure supporting planes, infinite lines, or
+display triangles. A zero distance indicates contact/intersection, not penetration
+depth. The returned pair is a witness, not a promise of uniqueness. You can select
+across bodies without bodyKey, or demand exclusive ownership with bodyKey.
+Unknown, duplicate, stale, wrong-scope or unresolved requests fail without
+changing geometry or undo/redo. Mixed selection kinds are not supported.
+
 The remesh operation changes revision but retains native shape identities
 for the unchanged geometry; edits and STEP reload may not. Render data is
 not a substitute for the B-rep: the geometry in an exported STEP file comes

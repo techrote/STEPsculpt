@@ -29,6 +29,10 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    supporting-line offset; pairs of circular edges report center spacing and,
    for parallel axes, axial separation, axis offset and coaxiality. These
    are analytic measurements of supporting geometry, not finite-face clearance.
+   Select exactly two faces, edges or vertices and choose **Measure clearance**
+   to query the native minimum distance between the actual trimmed entities,
+   with a closest-point pair in model coordinates. A zero gap includes contact;
+   a witness pair is not a unique solution. Global selection can span bodies.
    For multi-solid STEP files choose a **Selection scope** by native body
    volume. Click, All, boundary transfer and chain extension then target only
    that body's exclusive edges, vertices and faces. All parts remain visible;
@@ -89,6 +93,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
+- `node tests/clearance.mjs` checks native trimmed distances, witness coordinates, scope/revision guards, and untouched history/export.
 - `node tests/inspection.mjs` checks native analytic face/rim selection, dimensions, revision guards and synthetic printable tray/compound-solid round trips.
 - `node tests/rounded-recess.mjs` verifies native equal-radius rounded-rectangle pocket, complete analytic border and floor, unequal-radius/void/refusal, rotated/opposite faces and STEP history/export.
 - `node tests/circular-recess.mjs` tests native circular pockets, annular border and floor, rejected voids/holes, opposite/rotated faces, scope, and STEP history/export.
