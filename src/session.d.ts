@@ -32,6 +32,7 @@ export interface Face {
   key: number; faceId: number; start: number; count: number;
   bodyKeys: number[];
   kind?: string; area?: number; normal?: [number,number,number]; radius?: number;
+  roundedRecess?: {center:[number,number,number];width:number;height:number;u:[number,number,number];v:[number,number,number];radius:number};
   circularRecess?: {center:[number,number,number];radius:number};
   recess?: {center:[number,number,number];width:number;height:number;u:[number,number,number];v:[number,number,number]};
   wires?: {outer: boolean; edges: number[]; complete: boolean}[];

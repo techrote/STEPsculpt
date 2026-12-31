@@ -317,3 +317,48 @@ Next options: independently prove native rounded-rectangle inset with
 strict equal radial corner reduction if analytically bounded, or improve
 edge-chain selection/diagnostics on compound imported bodies. No general
 arbitrary-face claim.
+
+## 2026-12-31 10:01 — native equal-radius rounded-rectangle face recess
+
+Parent: 0def8a0d79f22b4b38dfd05cd9e5d66b0fbf533d.
+The existing rectangular and circular operations remain intact. A new
+`roundedRecess` inspection record recognizes only one complete, convex
+planar rounded-rectangle boundary: four LINE sides and four native CIRCLE
+quarter arcs of one positive radius, connected alternating at eight native
+junctions. Each native endpoint, arc center, edge length and analytic face
+area must agree with the recovered local rectangle. No mesh bounds or
+triangle deformation. The cutter is a native closed wire of lines and
+three-point circular arcs extruded inward. Its radius is reduced by the
+positive retained border, which must remain smaller than the original
+corner radius. The resulting solid must preserve other body identities and
+body count, exact expected removed volume, both complete analytic rounded
+wires of the retained border, and an eligible planar floor at the requested
+depth on the same body.
+
+Native qualification: 77 new assertions with a 30 × 22 × 8 mm filleted
+stock fixture made independently using native edge fillets, radius 5 mm,
+plus independent box. A 2 mm border and 2 mm inward cut produces
+26 × 18 mm floor, radius 3 mm, volume loss 920.5487 mm³. Rotated and
+opposite-facing cases, malformed/stale/wrong-scope/depth/oversize requests,
+hidden void, hole, curved side and unequal-radius same-edge-count refusal,
+exact rounded rim/floor, preview nonmutation, undo/redo and STEP roundtrip.
+Relevant earlier suites passed: rectangular 44, circular 53, bore 135,
+inspection 139 plus analytic dimensions and STEP roundtrips, body-scope
+65, independent session lifecycle and native kernel tests. Two
+independent builds yielded identical standalone HTML, 10,889,855 bytes,
+SHA256 6f048c40e5357adeafd23316832d44667dfc810e4d10ad859d2baeb1b5c9156b.
+
+Actual DevRig installed Chrome headless with software WebGL and offline
+mode exercised those exact HTML bytes (digest independently verified):
+rounded face eligibility, curved-face and breakthrough refusal, Preview
+showed -920.5487 mm³ at 2 mm depth; preview cancel, apply, atomic undo/redo,
+STEP download/reimport and return to edge selection. No HTTP requests or
+page errors. Inspected the 1250 × 900 capture: dark native side edge lines,
+even continuous rounded border, flat floor and visually unchanged separate
+box. Native volume and topology checks are independent of rendered
+appearance. This is a synthetic source-matched test, not physical human
+input, hardware FPS, or a general face offset implementation.
+
+Next: practical compound-body chain diagnostics or selection/usability
+improvements. Unequal/split corner radii, arbitrary irregular boundaries,
+existing holes or radius-consuming insets remain deliberately unsupported.

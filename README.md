@@ -62,13 +62,13 @@ and tight blends can fail: an unsuccessful operation does not alter the
 committed solid. Mesh segment count is replaced with CAD display detail;
 curved STEP surfaces remain analytic where the kernel generates them.
 
-### Rectangular and circular face recess
+### Rectangular, circular and rounded-rectangle face recess
 
-Choose **Faces**, select one face labelled rectangular or circular recess, enter the
+Choose **Faces**, select one face labelled rectangular, circular or rounded-rectangle recess, enter the
 retained border and inward depth, then Preview. The operation leaves a
 uniform border and a native flat-bottomed pocket; Apply is one undoable edit.
-Works on rotated or opposite-facing hole-free rectangular planar faces or planar disks with a single closed native circular edge.
-Refuses curved, irregular, split-arc or already holed faces, zero-width borders,
+Works on rotated or opposite-facing hole-free rectangular planar faces or planar disks with a single closed native circular edge, and convex planar rounded rectangles with four equal native quarter-arc corners. The retained border must be smaller than the original rounded corner radius.
+Refuses curved, irregular, unequal-radius, split-arc or already holed faces, zero-width borders,
 breakthrough and hidden void intersections. Other solids stay untouched.
 This is not a general offset/shell or arbitrary pocket modeller.
 
@@ -81,6 +81,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
 - `node tests/inspection.mjs` checks native analytic face/rim selection, dimensions, revision guards and synthetic printable tray/compound-solid round trips.
+- `node tests/rounded-recess.mjs` verifies native equal-radius rounded-rectangle pocket, complete analytic border and floor, unequal-radius/void/refusal, rotated/opposite faces and STEP history/export.
 - `node tests/circular-recess.mjs` tests native circular pockets, annular border and floor, rejected voids/holes, opposite/rotated faces, scope, and STEP history/export.
 - `node tests/recess.mjs` tests native rectangular pocket, complete border and floor, wrong scope, voids, opposite/rotated faces, and STEP history/export.
 - `node tests/session.mjs` checks independent documents, API lifecycle
