@@ -81,3 +81,13 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 ## Development roadmap
 
 See [CAD finishing roadmap](docs/FINISHING-ROADMAP.md) and [qualification journal](docs/FINISHING-WIP.md).
+
+### Bore finishing
+
+Pick one edge marked `bore Ø…` (the selected end determines direction).
+**Counterbore** takes outside diameter and local axial depth. **Countersink**
+takes outside diameter and full included cone angle, displaying the derived
+depth on Preview. Both keep a length of the original straight through-hole
+and refuse invalid stock or interference. Select a fresh unstepped through
+bore; blind, intersecting or irregular holes are not supported by this tool.
+The operations use native analytic CAD cutters and preserve unselected solids.

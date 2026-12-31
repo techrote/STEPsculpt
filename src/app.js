@@ -9,7 +9,8 @@ import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
 import {boundaryKeys,selectionFacts,inBody} from "./inspection.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
-const modes=["chamfer","fillet","chamfillet","flatillet"];
+const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore"];
+const boreMode=m=>["countersink","counterbore"].includes(m);
 const state={model:null,chosen:new Set(),target:"edge",bodyKey:null,mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
 let renderer;
@@ -69,6 +70,7 @@ function ui(){
   $("clear").disabled=b||!n;
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
+  if(boreMode(state.mode)){const eligible=state.target==="edge"&&n===1&&m?.edges.some(e=>state.chosen.has(e.key)&&e.bore);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   $("face-tools").hidden=!face;
   for(const k of ["outer-boundary","inner-boundary"])$(k).disabled=b||!m||!face||!scopedBoundary(k.startsWith("outer")?"outer":"inner").length;
   $("selection-facts").textContent=selectionFacts(m,state.chosen,state.target).join(" · ");
@@ -122,7 +124,7 @@ function describeChains(results){
 function relist(){
   const vertex=state.target==="vertex",face=state.target==="face";
   document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":face?"Face selection":"Edge selection";
-  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":""),g.key)));
+  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
 }
 function refresh(){
   unpreview();
@@ -276,17 +278,20 @@ $("all").onclick=()=>{clearChainDiagnostics();state.chosen=new Set(collection().
 $("clear").onclick=()=>{clearChainDiagnostics();state.chosen.clear();refresh();};
 $("extend").onclick=()=>{const results=[...state.chosen].map(chain);for(const r of results)for(const edge of r.keys)state.chosen.add(edge);describeChains(results);refresh();say("Selection extended to "+state.chosen.size+" CAD "+(state.target==="vertex"?"vertices.":"edges."));};
 for(const m of modes)$(m).onclick=()=>{
-  state.mode=m;$("size-label").textContent=m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
+  state.mode=m;$("size-label").textContent=boreMode(m)?"Outside diameter (mm)":m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
   $("radius").hidden=$("radius-label").hidden=!["chamfillet","flatillet"].includes(m);
-  $("mode-help").textContent=state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  $("bore-depth").hidden=$("bore-depth-label").hidden=m!=="counterbore";
+  $("bore-angle").hidden=$("bore-angle-label").hidden=m!=="countersink";
+  $("operation-options").hidden=boreMode(m);
+  $("mode-help").textContent=boreMode(m)?"Select one marked through-bore rim. The selected end determines the inward direction. Preview before committing.":state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
   if(state.busy)return;state.target=t;state.chosen.clear();clearChainDiagnostics();
   geometry(hover,new Float32Array());hover.userData.key=null;
-  $("flatillet").hidden=t!=="vertex";
+  $("flatillet").hidden=t!=="vertex";for(const m of ["countersink","counterbore"])$(m).hidden=t!=="edge";
   for(const k of ["edge","vertex","face"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
-  relist();$(state.mode==="flatillet"&&t!=="vertex"?"chamfer":state.mode).click();
+  relist();$((state.mode==="flatillet"&&t!=="vertex"||boreMode(state.mode)&&t!=="edge")?"chamfer":state.mode).click();
 };
 for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$(id).onclick=()=>{
   const keys=scopedBoundary(kind);
@@ -295,20 +300,20 @@ for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":"inner rim")+" CAD edge(s).");
 };
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
-  angle:Number($("angle").value),side:Number($("side").value),clamp:$("clamp").checked};}
+  angle:Number($(state.mode==="countersink"?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&$("clamp").checked};}
 for(const k of ["crease","turn","limit","reach","both","branch"])$(k).oninput=()=>{
   clearChainDiagnostics();hover.userData.key=null;geometry(hover,new Float32Array());
 };
-for(const k of ["size","radius","angle","side","clamp"])$(k).oninput=()=>{if(state.preview){refresh();say("Parameters changed. Preview again or apply.");}};
+for(const k of ["size","radius","angle","side","clamp","bore-depth","bore-angle"])$(k).oninput=()=>{if(state.preview){refresh();say("Parameters changed. Preview again or apply.");}};
 $("preview").onclick=()=>{
   if(state.preview){refresh();say("Preview dismissed. Solid unchanged.");return;}
   act("Building CAD preview.",async()=>{
-    const data=editData(),{model,usedSize}=await send("preview",data);drawModel(model);state.preview=true;updatePalette();
+    const data=editData(),{model,usedSize,usedDepth}=await send("preview",data);drawModel(model);state.preview=true;updatePalette();
     for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
     faceHighlight.visible=false;
     const delta=model.volume-state.model.volume;
     say("Preview only. "+(usedSize<data.size?"Size limited to "+usedSize.toFixed(3)+" mm. ":"")+
-      "Volume change: "+(delta>0?"+":"")+delta.toFixed(4)+" mm³. Apply to commit.");
+      (usedDepth!==undefined?"Depth: "+usedDepth.toFixed(3)+" mm. ":"")+"Volume change: "+(delta>0?"+":"")+delta.toFixed(4)+" mm³. Apply to commit.");
   });
 };
 $("apply").onclick=()=>act("Finishing CAD edges…",async()=>{
@@ -347,6 +352,8 @@ const helps={
   "both":"Trace away from both endpoints of the seed instead of following just its forward end.",
   "branch":"Stop rather than choosing between multiple eligible continuations. Ties, parametric seams and undirected vertex forks always stop.",
   "size":"Millimeters: use a bevel distance, a fillet radius, or a corner setback as labeled.",
+  "bore-depth":"Depth below the selected planar rim. Must leave the original through-bore below the step.",
+  "bore-angle":"Full included cone angle; 90° is the standard example. Depth is calculated from bore and outside diameters.",
   "radius":"Independent radius applied along the newly created bevel shoulders or corner rim.",
   "angle":"45° is equal-distance bevel mode. Other angles are measured from the chosen reference face.",
   "side":"Choose the first or second adjacent CAD face for angle measurement. Preview to see which side is deeper.",

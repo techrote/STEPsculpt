@@ -59,7 +59,19 @@ const {chromium}=require(path.resolve(dep));
     const finished=await metric();
     await q("#undo").click();await wait("Previous solid restored");assert.equal(await metric(),stock);
     await q("#file").setInputFiles({name:"body-roundtrip.step",mimeType:"application/step",buffer:file});await wait("STEP solid ready");assert.equal(await metric(),finished);
+    // Bore mode uses a current known native rim. Test both distinct parameter types.
+    await q("#file").setInputFiles(fixture);await wait("STEP solid ready");
+    const boreKeys=await q("#edge-list option").evaluateAll(o=>o.filter(e=>e.textContent.includes("bore Ø6.00")).map(e=>e.value));assert.equal(boreKeys.length,2);
+    await q("#counterbore").click();assert.ok(await q("#apply").isDisabled());
+    await q("#edge-list").selectOption(boreKeys[0]);assert.match(await q("#selection-facts").textContent(),/Bore depth: 5 mm/);
+    await q("#size").fill("8");await q("#bore-depth").fill("1");await q("#preview").click();await wait("Depth: 1.000 mm");assert.equal(await metric(),stock);
+    await q("#apply").click();await wait("Counterbore applied");assert.notEqual(await metric(),stock);
+    await q("#undo").click();await wait("Previous solid restored");assert.equal(await metric(),stock);
+    const rims=await q("#edge-list option").evaluateAll(o=>o.filter(e=>e.textContent.includes("bore Ø6.00")).map(e=>e.value));
+    await q("#edge-list").selectOption(rims[1]);await q("#countersink").click();await q("#size").fill("8");await q("#bore-angle").fill("90");
+    await q("#preview").click();await wait("Depth: 1.000 mm");await q("#apply").click();await wait("Countersink applied");
+    const [sinkDownload]=await Promise.all([page.waitForEvent("download"),q("#save").click()]);assert.match((await fs.readFile(await sinkDownload.path())).toString(),/CONICAL_SURFACE/);
     assert.deepEqual(net,[]);assert.deepEqual(errors,[]);
-    console.log("PASS: offline Chromium scoped native list/All, parametric seam diagnostic, frontmost actual face picking, rim transfer, remesh scope, preview/apply/undo and two-body STEP roundtrip");
+    console.log("PASS: offline Chromium scoped native list/All, parametric seam diagnostic, frontmost actual face picking, rim transfer, remesh scope, preview/apply/undo two-body STEP roundtrip, per-rim counterbore/countersink");
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

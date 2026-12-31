@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import init from "replicad-opencascadejs";
-import {setOC,importSTEP,isShape3D,measureVolume,measureArea,makeBox,makeCylinder,iterTopo,castAndDelete,Vertex,Vector,makeSolid,makePolygon,basicFaceExtrusion,HASH_CODE_MAX} from "replicad";
+import {setOC,importSTEP,isShape3D,measureVolume,measureArea,makeBox,makeCylinder,iterTopo,castAndDelete,Vertex,Vector,makeSolid,makePolygon,basicFaceExtrusion,revolution,HASH_CODE_MAX} from "replicad";
 let engine;
 function initialize(wasm){
   if(!engine){
@@ -15,7 +15,7 @@ function initialize(wasm){
 
 export async function createStepSession(wasm){
   const oc=await initialize(wasm);
-  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),bodies=[],revision=0;
+  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),boreInfo=new Map(),bodies=[],revision=0;
   const past=[],future=[],options={tolerance:.04,angularTolerance:.2};
   const hash=e=>oc.ReplicadShapeHasher.HashCode(e,HASH_CODE_MAX);
   const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
@@ -137,13 +137,27 @@ export async function createStepSession(wasm){
     }
     for(const [id,n] of normals)if(n.length===2&&norm(n[0])*norm(n[1])>0)
       if(info.has(id))info.get(id).crease=Math.acos(Math.max(-1,Math.min(1,dot(n[0],n[1])/(norm(n[0])*norm(n[1])))))*180/Math.PI;
+    const faceDetails=m.faceGroups.map((g,i)=>({...g,...faceInfo.get(g.faceId),key:i+1,bodyKeys:owners.face.get(g.faceId)??[]}));
+    const edgeDetails=edges.map(g=>({...g,...info.get(g.edgeId),bodyKeys:owners.edge.get(g.edgeId)??[],adjacentFaceCount:adjacentFaces.get(g.edgeId)?.size??0,seam:(seamFaces.get(g.edgeId)?.size??0)>0}));
+    const byKey=new Map(edgeDetails.map(e=>[e.key,e])),byFace=new Map(faceDetails.map(f=>[f.faceId,f]));
+    const inner=(f,k)=>f.kind==="PLANE"&&f.normal&&f.wires?.some(w=>!w.outer&&w.complete&&w.edges.length===1&&w.edges[0]===k);
+    for(const e of edgeDetails){
+      if(e.kind!=="CIRCLE"||!e.closed||e.seam||!e.radius||!e.center||e.bodyKeys.length!==1||e.adjacentFaceCount!==2)continue;
+      const adjacent=[...(adjacentFaces.get(e.edgeId)??[])].map(id=>byFace.get(id)).filter(Boolean),planar=adjacent.find(f=>inner(f,e.key));
+      const cyl=adjacent.find(f=>f.kind==="CYLINDRE"&&Math.abs(f.radius-e.radius)<1e-6);
+      if(!planar||!cyl)continue;
+      const opposite=[...new Set(cyl.wires?.flatMap(w=>w.complete?w.edges:[])??[])].map(key=>byKey.get(key)).filter(other=>other&&other.key!==e.key&&other.center&&other.closed&&Math.abs(other.radius-e.radius)<1e-6&&[...(adjacentFaces.get(other.edgeId)??[])].some(id=>{const f=byFace.get(id);return f&&inner(f,other.key)&&dot(f.normal,planar.normal)<-.999999;}));
+      if(opposite.length!==1)continue;
+      const axis=planar.normal.map(x=>-x),delta=sub(opposite[0].center,e.center),depth=dot(delta,axis);
+      if(depth<=1e-6||norm(cross(delta,axis))>1e-6)continue;
+      e.bore={diameter:2*e.radius,depth,axis};
+    }
     return {positions:Float32Array.from(m.vertices),normals:Float32Array.from(m.normals),
       triangles:Uint32Array.from(m.triangles),lines:Float32Array.from(e.lines),
       bodies,
       vertices:[...vertexMap.values()].map((v,i)=>({...v,key:i+1,bodyKeys:owners.vertex.get(v.id)??[]})),
-      edges:edges.map(g=>({...g,...info.get(g.edgeId),bodyKeys:owners.edge.get(g.edgeId)??[],
-        adjacentFaceCount:adjacentFaces.get(g.edgeId)?.size??0,seam:(seamFaces.get(g.edgeId)?.size??0)>0})),
-      faces:m.faceGroups.map((g,i)=>({...g,...faceInfo.get(g.faceId),key:i+1,bodyKeys:owners.face.get(g.faceId)??[]})),volume:Math.abs(measureVolume(s)),area:measureArea(s)};
+      edges:edgeDetails,
+      faces:faceDetails,volume:Math.abs(measureVolume(s)),area:measureArea(s)};
   }
   function samplePart(){
     const f=makePolygon([[0,0,0],[13,0,0],[26,3,0],[33,8,0],[33,24,0],[0,24,0]]), dir=new Vector([0,0,8]);
@@ -194,7 +208,7 @@ export async function createStepSession(wasm){
   }
   function select(s,m){
     shape=s;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));
-    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));bodies=m.bodies;return{model:m};
+    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));boreInfo=new Map(m.edges.filter(e=>e.bore).map(e=>[e.key,e]));bodies=m.bodies;return{model:m};
   }
   function vertexEdit(keys,d){
     const corners=keys.map(k=>verts.get(k)).filter(Boolean);
@@ -254,6 +268,36 @@ export async function createStepSession(wasm){
         throw Error("The candidate would change an unselected body; select globally to review it.");
     }finally{before.forEach(x=>x.delete());after.forEach(x=>x.delete());}
   }
+  function boreEdit(d){
+    if(d.target!==undefined&&d.target!=="edge"||d.edges.length!==1)throw Error("Select one straight through-bore rim edge.");
+    if(d.revision!==revision)throw Error("Bore selection must match the committed solid revision.");
+    const e=boreInfo.get(d.edges[0]);
+    if(!e)throw Error("Choose a circular inner rim of a straight through-bore, not a boss, seam, blind or irregular hole.");
+    const scope=bodies.find(b=>b.key===e.bodyKeys[0]);
+    if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Bore is outside the chosen body scope.");
+    const r=e.radius,R=d.size/2,axis=e.bore.axis,c=e.center;
+    if(!(R>r+1e-6))throw Error("Outside diameter must exceed the original bore diameter.");
+    const angle=d.angle??90;
+    if(d.mode==="countersink"&&(!Number.isFinite(angle)||angle<=0||angle>=180))throw Error("Included countersink angle must be between 0° and 180°.");
+    const depth=d.mode==="counterbore"?d.depth:(R-r)/Math.tan(angle*Math.PI/360);
+    if(!Number.isFinite(depth)||depth<=1e-6||depth>=e.bore.depth-1e-6)throw Error("Finish depth must be positive and leave the original bore below it.");
+    const point=(h,rr,side)=>c.map((x,i)=>x+h*axis[i]+rr*side[i]);
+    let cutter,candidate,profile;
+    try{
+      if(d.mode==="counterbore")cutter=makeCylinder(R,depth,c,axis);
+      else{
+        const ref=Math.abs(axis[0])<.9?[1,0,0]:[0,1,0],crossed=cross(axis,ref),side=crossed.map(x=>x/norm(crossed));
+        profile=makePolygon([point(0,0,side),point(0,R,side),point(depth,r,side),point(depth,0,side)]);
+        cutter=revolution(profile,c,axis,360);
+      }
+      candidate=shape.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope);
+      const m=read(candidate),removed=Math.abs(measureVolume(shape))-m.volume;
+      const expected=Math.PI*depth*(d.mode==="counterbore"?R*R-r*r:(R*R+R*r+r*r)/3-r*r);
+      if(m.bodies.length!==bodies.length||Math.abs(removed-expected)>Math.max(1e-6,expected*1e-5))throw Error("Finish intersects another void or exterior wall, or changes body connectivity.");
+      if(!m.edges.some(x=>x.closed&&x.radius&&Math.abs(x.radius-R)<1e-6&&x.center&&norm(sub(x.center,c))<1e-6))throw Error("Requested analytic lip could not be verified.");
+      const result=candidate;candidate=null;return {s:result,m,depth};
+    }finally{profile?.delete();cutter?.delete();candidate?.delete();}
+  }
   async function run(op,d){
     if(op==="open"||op==="demo"||op==="sample"){
       if(op==="open"){
@@ -275,6 +319,12 @@ export async function createStepSession(wasm){
     }
     if(op==="edit"||op==="preview"){
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
+      if(["counterbore","countersink"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive outside diameter.");
+        const {s,m,depth}=boreEdit(d);
+        if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
+        past.push(shape);if(past.length>20)past.shift().delete();clear(future);return {...select(s,m),usedSize:d.size,usedDepth:depth};
+      }
       if(!["chamfer","fillet","chamfillet","flatillet"].includes(d.mode)||!Number.isFinite(d.size)||d.size<=0||
          (["chamfillet","flatillet"].includes(d.mode)&&(!Number.isFinite(d.radius)||d.radius<=0)))throw Error("Enter positive sizes in millimeters.");
       const chosen=new Set(d.edges.map(k=>ids.get(k)).filter(x=>x!==undefined));

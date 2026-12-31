@@ -65,6 +65,7 @@ export function selectionFacts(model, chosen, target) {
       if (Number.isFinite(e.radius)) facts.push("Radius: "+size(e.radius,"mm"),"Diameter: "+size(2*e.radius,"mm"));
       if (e.center) facts.push("Center: "+point(e.center)+" mm");
       if (Number.isFinite(e.crease)) facts.push("Face crease: "+fmt(e.crease)+"°");
+      if(e.bore)facts.push("Recognized through-bore", "Bore depth: "+size(e.bore.depth,"mm"),"Inward axis: "+point(e.bore.axis));
       if(e.seam)facts.push("Parametric seam (not a physical chain continuation)");
       else if(e.closed)facts.push("Closed CAD ring");
       if(Number.isFinite(e.adjacentFaceCount))facts.push("Adjacent CAD faces: "+e.adjacentFaceCount);

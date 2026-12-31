@@ -114,3 +114,44 @@ DevRig transfer did not complete. The new offline Playwright test is
 committed but has not run; first next browser qualification should run
 it using the synthetic STEP fixture written with
 `STEP_BODY_FILE=body-scope.step node tests/body-scope.mjs`.
+
+## 2026-12-31 05:01 UTC lane — Stage C native through-bore finishing
+
+Baseline `e268327b2f37cc4390df1a556ee8e51463d7b35a`, tree
+`0f95333e9117da6f430f3fb8664410ee3bcdeb63`. Added dedicated per-rim
+counterbore and countersink preview/apply using a native cylinder or a
+native revolved planar profile and OCCT boolean cut, not triangles.
+The selected circular inside wire must meet a same-radius cylindrical face
+with an opposite complete coaxial planar inner rim. Its oriented planar
+normal determines inward direction, and the native rim centers provide
+bore length. Detection uses adjacent faces and their native edge sets,
+not a scan of unrelated faces for every rim. One rim and current revision
+are mandatory, so bosses, seams, blind holes, previously stepped bores,
+unknown keys and ambiguous multiple selections cannot silently qualify.
+Diameter is the actual outside diameter (not a radial chamfer distance).
+Counterbore specifies axial depth; countersink specifies full cone angle,
+with derived depth shown in Preview. Native validity, analytic annular
+removed volume, exact circular lip, unchanged body count and native IsSame
+identity of all unselected solids are required. This is a deliberately
+conservative first implementation: combined/stacked stepped bores, arbitrary
+blind/multi-contour holes, threaded holes and face-local recesses remain open.
+
+51 new explicit native checks PASS: exact volume of counterbore and
+countersink (8 mm plate, 6 mm original bore, 10 mm lip), both selected ends,
+90° and 82° included cone angles, a 31° rotated native part, exact independent
+body identity, one history entry, undo, preview-only volume, real cylindrical
+and conical faces, STEP conical surface and reimport, rejection of stale and
+multi-rim selections, wrong body, oversized/deep cutters, exterior-wall
+and adjacent-hole interference, blind hole, and unchanged committed model
+on failure. Existing 65 body-scope and 139 inspection explicit checks,
+legacy kernel and session tests PASS. Locked build and Git whitespace PASS.
+Exact standalone 10,873,337 bytes SHA-256
+`2da109e4438b17340ef0e91d190b5427441d8d14e240c3e0f23b6d7688b9432a`.
+
+Browser qualification remains OPEN, not a PASS: system Chromium launcher
+has no actual executable since cloud reset; normal supported Playwright
+pinned shell installation was rejected by provider gateways (403/400).
+Extended `tests/body-scope-browser.cjs` with genuine offline control flow,
+both distinct bore modes, preview depth, undo, analytic STEP download,
+existing native body-scope GUI regression. Syntax check PASS, execution
+unrun. Re-run on an authorized installed browser before admission.

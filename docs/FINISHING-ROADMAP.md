@@ -17,7 +17,8 @@ must produce a validated CAD solid and a usable STEP round trip.
   behavior without silent clamping. Qualify realistically tight concave
   corners and multi-edge closed loops, not just cubes.
 - **C — Practical enclosure finishing.** Analytic bore recognition, face/rim
-  selection, countersink/counterbore, face-local recess and offset, outer seam
+  selection, countersink/counterbore (native straight through-bore first
+  checkpoint implemented), face-local recess and offset, outer seam
   shadow-lines. Native validity, exact dimensions and containment; clearly
   reject unsupported curved/multi-body cases rather than approximating.
 - **D — Workflow.** Parameter inspection, reusable presets and safely

@@ -1,4 +1,4 @@
-export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet";
+export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink";
 export interface FinishRequest {
   mode: FinishMode;
   target?: "edge" | "vertex";
@@ -8,7 +8,10 @@ export interface FinishRequest {
   revision?: number | null;
   /** Optional exclusive body scope; requires the current revision. Rejects a change to other solids. */
   bodyKey?: number;
+  /** Bore modes use outside diameter; other modes use finish size. */
   size: number;
+  /** Counterbore axial depth. Countersink computes depth from included angle. */
+  depth?: number;
   radius?: number;
   angle?: number;
   side?: 0 | 1;
@@ -22,6 +25,7 @@ export interface Edge {
   bodyKeys: number[]; adjacentFaceCount: number; seam: boolean;
   kind?: string; length?: number; crease?: number; closed?: boolean;
   radius?: number; center?: [number, number, number];
+  bore?: {diameter:number;depth:number;axis:[number,number,number]};
   tips?: (Omit<Vertex,"key"|"bodyKeys"> & {dir: [number, number, number]})[];
 }
 export interface Face {
@@ -51,7 +55,7 @@ export interface StepSession {
   execute(command:"open", data:{file:ArrayBuffer|Uint8Array}):Promise<{model:Model}>;
   execute(command:"demo"|"sample"):Promise<{model:Model}>;
   execute(command:"export"):Promise<{file:Blob}>;
-  execute(command:"edit"|"preview", data:FinishRequest):Promise<{model:Model;usedSize:number}>;
+  execute(command:"edit"|"preview", data:FinishRequest):Promise<{model:Model;usedSize:number;usedDepth?:number}>;
   execute(command:"undo"|"redo"):Promise<{model?:Model}>;
   execute(command:"remesh",data:{tolerance:.01|.04|.15}):Promise<{model:Model}>;
   dispose():Promise<void>;
