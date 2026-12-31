@@ -25,7 +25,7 @@ export interface Edge {
   bodyKeys: number[]; adjacentFaceCount: number; seam: boolean;
   kind?: string; length?: number; crease?: number; closed?: boolean;
   radius?: number; center?: [number, number, number];
-  bore?: {diameter:number;depth:number;axis:[number,number,number]};
+  bore?: {diameter:number;depth:number;axis:[number,number,number];kind:"through"|"blind"};
   tips?: (Omit<Vertex,"key"|"bodyKeys"> & {dir: [number, number, number]})[];
 }
 export interface Face {

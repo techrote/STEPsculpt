@@ -104,15 +104,18 @@ WASM engine remains loaded for subsequent documents.
 
 A recognized `Edge.bore` describes a single complete circular rim shared by
 a planar inner wire and a native cylindrical face with an opposite coaxial
-planar inner rim. Its `diameter`, `depth` and inward unit `axis` are calculated
-from CAD topology. The direction is chosen by selecting either rim, not by
-world Z or display-mesh normals. `counterbore` and `countersink` require one
+planar inner rim (through) or single full planar floor disk (flat-bottom
+blind). Its `diameter`, `depth`, inward unit `axis` and `kind` are calculated
+from CAD topology. The direction is chosen by selecting an opening rim,
+not by world Z or display-mesh normals. A blind floor cannot be selected
+as an opening. `counterbore` and `countersink` require one
 edge key and the exact current revision. `size` is the outside diameter;
 `counterbore` requires `depth` in mm; `countersink` takes the full included
 `angle` in degrees (90 by default), computes `(D-d)/2/tan(angle/2)` and returns
 `usedDepth` for either mode. Other bodies must retain native identity even
 without explicit body scope. Native validity, component count, analytic
 removed volume and exact circular lip are verified before preview/apply;
-wall/void interference or removal through the opposite rim is rejected.
-Blind/partial/noncylindrical/previously stepped bores are intentionally not
-recognized, and this is not a thread/fastener standard library.
+wall/void interference or removal through the opposite rim or blind floor
+is rejected. Partial/noncylindrical/non-flat-bottom/previously stepped bores
+are intentionally not recognized, and this is not a thread/fastener
+standard library.

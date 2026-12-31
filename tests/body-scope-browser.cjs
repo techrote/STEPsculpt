@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
 const path=require("node:path");
 const {pathToFileURL}=require("node:url");
-const [dep,fixture,executablePath]=process.argv.slice(2);
+const [dep,fixture,executablePath,blindFixture]=process.argv.slice(2);
 const {chromium}=require(path.resolve(dep));
 (async()=>{
   const browser=await chromium.launch({executablePath,headless:true,args:["--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-background-networking"]});
@@ -71,6 +71,33 @@ const {chromium}=require(path.resolve(dep));
     await q("#edge-list").selectOption(rims[1]);await q("#countersink").click();await q("#size").fill("8");await q("#bore-angle").fill("90");
     await q("#preview").click();await wait("Depth: 1.000 mm");await q("#apply").click();await wait("Countersink applied");
     const [sinkDownload]=await Promise.all([page.waitForEvent("download"),q("#save").click()]);assert.match((await fs.readFile(await sinkDownload.path())).toString(),/CONICAL_SURFACE/);
+    if(blindFixture){
+      await q("#file").setInputFiles(blindFixture);await wait("STEP solid ready");
+      await page.waitForFunction(name=>document.querySelector("#filename").textContent===name,path.basename(blindFixture));
+      const initial=await metric();
+      const keys=await q("#edge-list option").evaluateAll(o=>o.filter(e=>e.textContent.includes("bore \u00d86.00")).map(e=>e.value));
+      assert.equal(keys.length,1,"only the external blind opening is eligible");
+      await q("#counterbore").click();assert.ok(await q("#apply").isDisabled());
+      await q("#edge-list").selectOption(keys[0]);assert.match(await q("#selection-facts").textContent(),/flat-bottom blind bore/);
+      assert.match(await q("#selection-facts").textContent(),/Bore depth: 3 mm/);
+      await q("#size").fill("10");await q("#bore-depth").fill("3");await q("#preview").click();
+      await wait("leave the original bore");assert.equal(await metric(),initial);assert.ok(await q("#undo").isDisabled());
+      await q("#bore-depth").fill("1");await q("#preview").click();await wait("Depth: 1.000 mm");
+      assert.equal(await metric(),initial);await page.screenshot({path:"blind-bore-preview.png"});
+      await q("#apply").click();await wait("Counterbore applied");assert.notEqual(await metric(),initial);
+      assert.equal(await q("#edge-list option").evaluateAll(o=>o.filter(e=>e.textContent.includes("bore \u00d8")).length),0,"shoulder cannot masquerade as an opening");
+      await q("#undo").click();await wait("Previous solid restored");assert.equal(await metric(),initial);
+      const [rim]=await q("#edge-list option").evaluateAll(o=>o.filter(e=>e.textContent.includes("bore \u00d86.00")).map(e=>e.value));
+      await q("#edge-list").selectOption(rim);await q("#countersink").click();await q("#size").fill("10");await q("#bore-angle").fill("90");
+      await q("#preview").click();await wait("Depth: 2.000 mm");assert.equal(await metric(),initial);
+      await q("#apply").click();await wait("Countersink applied");assert.notEqual(await metric(),initial);
+      const result=await metric();
+      const [saved]=await Promise.all([page.waitForEvent("download"),q("#save").click()]);
+      const bytes=await fs.readFile(await saved.path());assert.match(bytes.toString(),/CONICAL_SURFACE/);
+      await q("#file").setInputFiles({name:"blind-roundtrip.step",mimeType:"application/step",buffer:bytes});
+      await wait("STEP solid ready");assert.equal(await metric(),result);
+      console.log("PASS: offline blind-bore opening recognition, depth rejection, preview, native application, undo and exact STEP reimport");
+    }
     assert.deepEqual(net,[]);assert.deepEqual(errors,[]);
     console.log("PASS: offline Chromium scoped native list/All, parametric seam diagnostic, frontmost actual face picking, rim transfer, remesh scope, preview/apply/undo two-body STEP roundtrip, per-rim counterbore/countersink");
   }finally{await browser.close();}

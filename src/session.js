@@ -52,7 +52,7 @@ export async function createStepSession(wasm){
         }
       }finally{part.delete();}
     }
-    const seamFaces=new Map(),adjacentFaces=new Map();
+    const seamFaces=new Map(),adjacentFaces=new Map(),faceEdgeNormals=new Map();
     const keyByEdge=new Map(edges.map(g=>[g.edgeId,g.key]));
     for(const edge of s.edges){
       let curve;
@@ -130,7 +130,9 @@ export async function createStepSession(wasm){
           const p=midpoints.get(id);if(!p)continue;
           v=f.normalAt(p);
           if(!normals.has(id))normals.set(id,[]);
-          normals.get(id).push(v.toTuple());
+          const n=v.toTuple();normals.get(id).push(n);
+          if(!faceEdgeNormals.has(id))faceEdgeNormals.set(id,new Map());
+          faceEdgeNormals.get(id).set(f.hashCode,n);
         }catch{/* Singular face normal: don't assume a crease. */}
         finally{v?.delete();e.delete();}
       }}finally{f.delete();}
@@ -140,17 +142,53 @@ export async function createStepSession(wasm){
     const faceDetails=m.faceGroups.map((g,i)=>({...g,...faceInfo.get(g.faceId),key:i+1,bodyKeys:owners.face.get(g.faceId)??[]}));
     const edgeDetails=edges.map(g=>({...g,...info.get(g.edgeId),bodyKeys:owners.edge.get(g.edgeId)??[],adjacentFaceCount:adjacentFaces.get(g.edgeId)?.size??0,seam:(seamFaces.get(g.edgeId)?.size??0)>0}));
     const byKey=new Map(edgeDetails.map(e=>[e.key,e])),byFace=new Map(faceDetails.map(f=>[f.faceId,f]));
-    const inner=(f,k)=>f.kind==="PLANE"&&f.normal&&f.wires?.some(w=>!w.outer&&w.complete&&w.edges.length===1&&w.edges[0]===k);
+    // The flat annular shoulder inside a stepped hole is not an exterior
+    // opening. At its circular outer boundary the next cylindrical/conical
+    // wall has an inward radial normal. Do not reject an exterior round
+    // stock rim, whose adjacent cylinder normal points outward.
+    const internalShoulder=f=>{
+      const w=f.wires?.find(w=>w.outer);
+      if(!w?.complete||w.edges.length!==1)return false;
+      const ring=byKey.get(w.edges[0]);
+      if(ring?.kind!=="CIRCLE"||!ring.closed||!ring.center)return false;
+      const p=midpoints.get(ring.edgeId);if(!p)return true;
+      const radial=sub(p,ring.center);
+      if(norm(radial)<1e-6)return true;
+      const walls=[...(adjacentFaces.get(ring.edgeId)??[])].map(id=>byFace.get(id))
+        .filter(g=>g&&g.faceId!==f.faceId&&["CYLINDRE","CONE"].includes(g.kind));
+      return walls.some(g=>{
+        const n=faceEdgeNormals.get(ring.edgeId)?.get(g.faceId);
+        // Refuse an ambiguous circular shoulder if its wall normal could
+        // not be measured; never guess an exterior opening.
+        return !n||dot(n,radial)<-1e-6;
+      });
+    };
+    const inner=(f,k)=>f.kind==="PLANE"&&f.normal&&!internalShoulder(f)&&f.wires?.some(w=>!w.outer&&w.complete&&w.edges.length===1&&w.edges[0]===k);
     for(const e of edgeDetails){
       if(e.kind!=="CIRCLE"||!e.closed||e.seam||!e.radius||!e.center||e.bodyKeys.length!==1||e.adjacentFaceCount!==2)continue;
       const adjacent=[...(adjacentFaces.get(e.edgeId)??[])].map(id=>byFace.get(id)).filter(Boolean),planar=adjacent.find(f=>inner(f,e.key));
       const cyl=adjacent.find(f=>f.kind==="CYLINDRE"&&Math.abs(f.radius-e.radius)<1e-6);
       if(!planar||!cyl)continue;
-      const opposite=[...new Set(cyl.wires?.flatMap(w=>w.complete?w.edges:[])??[])].map(key=>byKey.get(key)).filter(other=>other&&other.key!==e.key&&other.center&&other.closed&&Math.abs(other.radius-e.radius)<1e-6&&[...(adjacentFaces.get(other.edgeId)??[])].some(id=>{const f=byFace.get(id);return f&&inner(f,other.key)&&dot(f.normal,planar.normal)<-.999999;}));
+      // A flat-bottom blind hole ends at a same-oriented planar disk. Its
+      // full outer wire, native area, topology and owner must all agree.
+      // An annular shoulder on an already stepped bore is not a disk.
+      const disk=(f,k,r)=>f.kind==="PLANE"&&f.normal&&f.wires?.length===1&&
+        f.wires[0].outer&&f.wires[0].complete&&f.wires[0].edges.length===1&&f.wires[0].edges[0]===k&&
+        Math.abs(f.area-Math.PI*r*r)<=Math.max(1e-6,Math.PI*r*r*1e-6);
+      const sameOwner=x=>x.bodyKeys?.length===1&&x.bodyKeys[0]===e.bodyKeys[0];
+      if(!sameOwner(planar)||!sameOwner(cyl))continue;
+      const opposite=[...new Set(cyl.wires?.flatMap(w=>w.complete?w.edges:[])??[])].map(key=>byKey.get(key))
+        .filter(other=>other&&other.key!==e.key&&other.kind==="CIRCLE"&&other.center&&other.closed&&!other.seam&&
+          sameOwner(other)&&other.adjacentFaceCount===2&&Math.abs(other.radius-e.radius)<1e-6);
       if(opposite.length!==1)continue;
-      const axis=planar.normal.map(x=>-x),delta=sub(opposite[0].center,e.center),depth=dot(delta,axis);
+      const end=opposite[0],ends=[...(adjacentFaces.get(end.edgeId)??[])].map(id=>byFace.get(id))
+        .filter(f=>f&&sameOwner(f)&&f.normal);
+      const through=ends.some(f=>inner(f,end.key)&&dot(f.normal,planar.normal)<-.999999);
+      const blind=ends.some(f=>disk(f,end.key,e.radius)&&dot(f.normal,planar.normal)>.999999);
+      if(through===blind)continue;
+      const axis=planar.normal.map(x=>-x),delta=sub(end.center,e.center),depth=dot(delta,axis);
       if(depth<=1e-6||norm(cross(delta,axis))>1e-6)continue;
-      e.bore={diameter:2*e.radius,depth,axis};
+      e.bore={diameter:2*e.radius,depth,axis,kind:blind?"blind":"through"};
     }
     return {positions:Float32Array.from(m.vertices),normals:Float32Array.from(m.normals),
       triangles:Uint32Array.from(m.triangles),lines:Float32Array.from(e.lines),
@@ -269,10 +307,10 @@ export async function createStepSession(wasm){
     }finally{before.forEach(x=>x.delete());after.forEach(x=>x.delete());}
   }
   function boreEdit(d){
-    if(d.target!==undefined&&d.target!=="edge"||d.edges.length!==1)throw Error("Select one straight through-bore rim edge.");
+    if(d.target!==undefined&&d.target!=="edge"||d.edges.length!==1)throw Error("Select one straight bore opening rim edge.");
     if(d.revision!==revision)throw Error("Bore selection must match the committed solid revision.");
     const e=boreInfo.get(d.edges[0]);
-    if(!e)throw Error("Choose a circular inner rim of a straight through-bore, not a boss, seam, blind or irregular hole.");
+    if(!e)throw Error("Choose a circular inner rim of a straight through-bore or flat-bottom blind hole, not a boss, floor, seam or irregular hole.");
     const scope=bodies.find(b=>b.key===e.bodyKeys[0]);
     if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Bore is outside the chosen body scope.");
     const r=e.radius,R=d.size/2,axis=e.bore.axis,c=e.center;

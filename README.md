@@ -87,7 +87,9 @@ See [CAD finishing roadmap](docs/FINISHING-ROADMAP.md) and [qualification journa
 Pick one edge marked `bore Ø…` (the selected end determines direction).
 **Counterbore** takes outside diameter and local axial depth. **Countersink**
 takes outside diameter and full included cone angle, displaying the derived
-depth on Preview. Both keep a length of the original straight through-hole
-and refuse invalid stock or interference. Select a fresh unstepped through
-bore; blind, intersecting or irregular holes are not supported by this tool.
+depth on Preview. Both keep a length of the original straight bore and
+refuse invalid stock or interference. Fresh unstepped through bores and
+flat-bottom blind holes are supported. Blind holes are recognized only at
+their opening, never at their bottom; irregular, intersecting or previously
+stepped bores remain unsupported.
 The operations use native analytic CAD cutters and preserve unselected solids.

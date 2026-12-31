@@ -283,7 +283,7 @@ for(const m of modes)$(m).onclick=()=>{
   $("bore-depth").hidden=$("bore-depth-label").hidden=m!=="counterbore";
   $("bore-angle").hidden=$("bore-angle-label").hidden=m!=="countersink";
   $("operation-options").hidden=boreMode(m);
-  $("mode-help").textContent=boreMode(m)?"Select one marked through-bore rim. The selected end determines the inward direction. Preview before committing.":state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  $("mode-help").textContent=boreMode(m)?"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing.":state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
@@ -352,7 +352,7 @@ const helps={
   "both":"Trace away from both endpoints of the seed instead of following just its forward end.",
   "branch":"Stop rather than choosing between multiple eligible continuations. Ties, parametric seams and undirected vertex forks always stop.",
   "size":"Millimeters: use a bevel distance, a fillet radius, or a corner setback as labeled.",
-  "bore-depth":"Depth below the selected planar rim. Must leave the original through-bore below the step.",
+  "bore-depth":"Depth below the selected planar rim. Must leave the original straight bore below the step.",
   "bore-angle":"Full included cone angle; 90° is the standard example. Depth is calculated from bore and outside diameters.",
   "radius":"Independent radius applied along the newly created bevel shoulders or corner rim.",
   "angle":"45° is equal-distance bevel mode. Other angles are measured from the chosen reference face.",

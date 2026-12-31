@@ -155,3 +155,53 @@ Extended `tests/body-scope-browser.cjs` with genuine offline control flow,
 both distinct bore modes, preview depth, undo, analytic STEP download,
 existing native body-scope GUI regression. Syntax check PASS, execution
 unrun. Re-run on an authorized installed browser before admission.
+
+## 2026-12-31 06:01 UTC lane - Stage C flat-bottom blind bores
+
+Exact prior draft head b62ee832e9cbecb378619c1e9a234a084a8ea511.
+First ran its previously unexecuted offline browser proof on DevRig with the
+existing installed Chrome and Playwright. The actual face pick, body scope,
+seams, remesh, two-body export/reopen, through-bore counterbore and countersink
+passed with no HTTP requests or page errors. No foreground browser used.
+
+Native topology now distinguishes straight through and flat-bottom blind
+openings; blind depth is the axial distance between selected opening and a
+coaxial native planar disk. The floor must have exactly one complete circular
+outer wire, matching disk area, compatible oriented normal, and exclusive
+ownership in the same native solid. Floor edges are never opening candidates.
+An internal annular shoulder on a stepped bore is refused rather than casually
+recognized as a fresh bore: at its outer circular boundary the neighboring
+cylindrical/conical wall has an inward radial normal. An exterior round
+stock wall has an outward normal and remains eligible. No triangle-based
+geometry or world-axis assumptions. Existing conservative volume, lip,
+connectivity, original depth and untouched-body checks retained for both
+native cutters. Selection facts explicitly show blind versus through.
+
+98 native bore checks PASS (47 additional to prior 51). Actual 6 mm blind
+bore with 3 mm original depth: a 10 mm diameter x 1 mm counterbore removes
+16*pi mm3, exactly; 90 degree 10 mm countersink uses 2 mm depth and analytically
+matching volume. Original floor and separate 8 mm boss retained; preview
+does not commit, undo/redo works, exported analytic cone survives STEP
+reimport. Rotated 31-degree blind and circular stock positives; wrong
+body, floor selection, bottom breakthrough, oversize/wall, drill-point
+cone, stepped opening and shoulder controls. Existing 65 body scope and
+139 inspection checks and native session/kernel suites PASS. Initial
+fixture ownership and literal diameter-sign test errors corrected; these
+were test harness problems, not hidden native failures.
+
+Exact rebuilt offline standalone 10,874,852 bytes; two consecutive builds
+byte-identical SHA256 0be76699284bc58c0e86c76e47367185c45a3f6d6443dcc9918c331ff43b5335.
+DevRig existing installed headless Chrome WebGL software renderer with
+network disabled: combined actual prior and new browser regression PASS.
+Only the blind opening appears as eligible; oversized depth refused with
+stock and empty history unchanged, valid preview reports 1.000 mm and
+-50.2655 mm3, apply/undo, then 2.000 mm countersink and analytic STEP
+export/reimport. 1250x900 preview visually inspected; both solids retained
+and labels/controls legible. Zero page errors and HTTP requests. No actual
+human/physical GPU qualification claimed. Raw generated fixture and image
+are local reproducibility outputs, not product assets or committed files.
+
+Next: deliberate combined cylindrical recess plus conical seat in one
+guarded transaction, with exact retained straight-bore depth and volume,
+or face-local recess/offset. Non-flat-bottom, interrupted, pre-stepped and
+threaded holes remain unsupported.
