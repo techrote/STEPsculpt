@@ -234,3 +234,47 @@ Two exact offline builds were byte-identical: 10,876,833 bytes, SHA256
 7651bf0e1eeb4edb85d17f06e28bd9486d811ce3e608bffad56030fe52e263a9.
 
 Next: guarded face-local recess / offset with select-and-preview controls.
+
+### 2026-12-31 08:01 UTC - Guarded rectangular face recess
+Exact predecessor: 36d0b0173c7db2b11fc08cc557ee998b1d849192.
+
+Native rectangular-face recess adds a meaningful wall relief/pocket step for
+printable cases. Eligibility comes from four complete connected native
+straight edges, orthogonality, coplanarity, analytic area, a hole-free
+single outer boundary, and exclusive solid ownership. The retained border
+is equal on all sides; depth follows the native inward face normal.
+Builds a B-rep prism cutter, not a display mesh. Every candidate must have a
+valid solid, unchanged other-solid identity and body count, exactly the
+expected removal volume, and native complete outer/inner border plus flat
+bottom at the requested depth on the same body. A through cut that removes
+exact expected volume still refuses because there is no retained floor.
+This is not a general face offset, arbitrary pocket, shell or threaded tool.
+
+44 new native checks PASS: 30×22×8 mm stock with 3 mm border and 2 mm
+depth removes exactly 768 mm³; separate cylinder retained. Preview is
+noncommitting, single undo/redo and analytic STEP reimport reproduce geometry.
+Rotated and opposite-facing native planes pass. Wrong scope, stale revision,
+multiple faces, oversize/zero/negative inputs, holed face, hidden internal
+bore intersection and breakthrough refused. Existing kernel, session,
+139 inspection, 65 body-scope and 135 bore checks PASS.
+
+Actual installed DevRig Chrome (isolated headless offline software WebGL)
+passed the normal visible top-face selection/eligibility, exact-depth
+preview, breakthrough refusal, preview cancellation, apply, one undo/redo,
+STEP reimport and return to edge finishing; zero external HTTP requests
+or page errors. Native 1250×900 preview inspected: a visible flat-bottomed
+pocket with surrounding border and retained independent round solid. Not
+human testing or physical GPU performance. Cloud Chromium wrapper missing
+its binary, so DevRig was used instead. Linux standalone rebuilt byte
+identically twice: 10,881,960 bytes, SHA256
+3bbb810738698fa9f550bd5280aa92c321d27e7d81a707bb6d641b9d5ec2037d.
+DevRig Windows same-source build differs in compressed WASM stream; exact
+decoded WASM (a9335919fa64bfeaee3e241d3139ad134022682429c6688e20d8ca12093d33d9),
+worker JS and UI module hashes match Linux. Browser proves those runtime
+bytes, not a byte-identical cross-platform HTML. Synthetic test fixture
+and screenshot intentionally not distributed as product sources.
+
+Next: a useful bounded additional face shape (e.g. native circular
+flat-disk recess), or editable rounded pocket corners; retain conservative
+boundary/depth/void and independent-solid checks. General arbitrary trims,
+preexisting holed faces and nonrectangular pockets remain unsupported.

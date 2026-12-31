@@ -9,7 +9,7 @@ import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
 import {boundaryKeys,selectionFacts,inBody} from "./inspection.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
-const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat"];
+const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","recess"];
 const boreMode=m=>["countersink","counterbore","counterseat"].includes(m);
 const state={model:null,chosen:new Set(),target:"edge",bodyKey:null,mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
@@ -70,11 +70,12 @@ function ui(){
   $("clear").disabled=b||!n;
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
+  if(state.mode==="recess"){const eligible=face&&n===1&&m?.faces.some(f=>state.chosen.has(f.key)&&f.recess);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   if(boreMode(state.mode)){const eligible=state.target==="edge"&&n===1&&m?.edges.some(e=>state.chosen.has(e.key)&&e.bore);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   $("face-tools").hidden=!face;
   for(const k of ["outer-boundary","inner-boundary"])$(k).disabled=b||!m||!face||!scopedBoundary(k.startsWith("outer")?"outer":"inner").length;
   $("selection-facts").textContent=selectionFacts(m,state.chosen,state.target).join(" · ");
-  $("mode-help").hidden=face;
+  $("mode-help").hidden=face&&state.mode!=="recess";
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
   $("undo").disabled=b||!m?.undo;$("redo").disabled=b||!m?.redo;
   $("count").textContent=n+" selected";
@@ -124,7 +125,7 @@ function describeChains(results){
 function relist(){
   const vertex=state.target==="vertex",face=state.target==="face";
   document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":face?"Face selection":"Edge selection";
-  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
+  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":"")+(g.recess?" · rectangular recess":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
 }
 function refresh(){
   unpreview();
@@ -278,21 +279,21 @@ $("all").onclick=()=>{clearChainDiagnostics();state.chosen=new Set(collection().
 $("clear").onclick=()=>{clearChainDiagnostics();state.chosen.clear();refresh();};
 $("extend").onclick=()=>{const results=[...state.chosen].map(chain);for(const r of results)for(const edge of r.keys)state.chosen.add(edge);describeChains(results);refresh();say("Selection extended to "+state.chosen.size+" CAD "+(state.target==="vertex"?"vertices.":"edges."));};
 for(const m of modes)$(m).onclick=()=>{
-  state.mode=m;$("size-label").textContent=boreMode(m)?"Outside diameter (mm)":m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
+  state.mode=m;$("size-label").textContent=m==="recess"?"Retained border (mm)":boreMode(m)?"Outside diameter (mm)":m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
   $("radius").hidden=$("radius-label").hidden=!["chamfillet","flatillet"].includes(m);
-  $("bore-depth").hidden=$("bore-depth-label").hidden=!["counterbore","counterseat"].includes(m);
+  $("bore-depth").hidden=$("bore-depth-label").hidden=!["counterbore","counterseat","recess"].includes(m);
   $("bore-depth-label").textContent=m==="counterseat"?"Straight recess (mm)":"Depth (mm)";
   $("bore-angle").hidden=$("bore-angle-label").hidden=!["countersink","counterseat"].includes(m);
-  $("operation-options").hidden=boreMode(m);
-  $("mode-help").textContent=boreMode(m)?(m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select one straight bore opening.":"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  $("operation-options").hidden=boreMode(m)||m==="recess";
+  $("mode-help").textContent=m==="recess"?"Cut an inset pocket into one hole-free rectangular planar face. Retains an equal border and a flat floor; refuses breakthrough or hidden voids.":boreMode(m)?(m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select one straight bore opening.":"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
   if(state.busy)return;state.target=t;state.chosen.clear();clearChainDiagnostics();
   geometry(hover,new Float32Array());hover.userData.key=null;
-  $("flatillet").hidden=t!=="vertex";for(const m of ["countersink","counterbore","counterseat"])$(m).hidden=t!=="edge";
+  for(const m of ["chamfer","fillet","chamfillet"])$(m).hidden=t==="face";$("recess").hidden=t!=="face";$("flatillet").hidden=t!=="vertex";for(const m of ["countersink","counterbore","counterseat"])$(m).hidden=t!=="edge";
   for(const k of ["edge","vertex","face"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
-  relist();$((state.mode==="flatillet"&&t!=="vertex"||boreMode(state.mode)&&t!=="edge")?"chamfer":state.mode).click();
+  relist();$(t==="face"?"recess":(state.mode==="recess"||state.mode==="flatillet"&&t!=="vertex"||boreMode(state.mode)&&t!=="edge")?"chamfer":state.mode).click();
 };
 for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$(id).onclick=()=>{
   const keys=scopedBoundary(kind);
@@ -301,7 +302,7 @@ for(const [id,kind] of [["outer-boundary","outer"],["inner-boundary","inner"]])$
   say("Selected "+keys.length+" "+(kind==="outer"?"outer boundary":"inner rim")+" CAD edge(s).");
 };
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
-  angle:Number($(["countersink","counterseat"].includes(state.mode)?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&$("clamp").checked};}
+  angle:Number($(["countersink","counterseat"].includes(state.mode)?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&state.mode!=="recess"&&$("clamp").checked};}
 for(const k of ["crease","turn","limit","reach","both","branch"])$(k).oninput=()=>{
   clearChainDiagnostics();hover.userData.key=null;geometry(hover,new Float32Array());
 };
@@ -317,7 +318,7 @@ $("preview").onclick=()=>{
       (usedDepth!==undefined?"Depth: "+usedDepth.toFixed(3)+" mm. ":"")+"Volume change: "+(delta>0?"+":"")+delta.toFixed(4)+" mm³. Apply to commit.");
   });
 };
-$("apply").onclick=()=>act("Finishing CAD edges…",async()=>{
+$("apply").onclick=()=>act("Finishing CAD solid…",async()=>{
   const mode=state.mode;
   const data=editData(),{model,usedSize}=await send("edit",data);
   display(model);say(mode[0].toUpperCase()+mode.slice(1)+" applied. CAD solid validated."+
@@ -352,8 +353,8 @@ const helps={
   "pick-radius":"Screen-space distance within which a click can pick an edge or vertex. Does not change highlight width.",
   "both":"Trace away from both endpoints of the seed instead of following just its forward end.",
   "branch":"Stop rather than choosing between multiple eligible continuations. Ties, parametric seams and undirected vertex forks always stop.",
-  "size":"Millimeters: use a bevel distance, a fillet radius, or a corner setback as labeled.",
-  "bore-depth":"Depth below the selected planar rim. Must leave the original straight bore below the step.",
+  "size":"Millimeters: use a bevel distance, fillet radius, corner setback or retained border as labeled.",
+  "bore-depth":"Depth below the selected planar rim or rectangular face. Must retain original bore or a native pocket floor.",
   "bore-angle":"Full included cone angle; 90° is the standard example. Depth is calculated from bore and outside diameters.",
   "radius":"Independent radius applied along the newly created bevel shoulders or corner rim.",
   "angle":"45° is equal-distance bevel mode. Other angles are measured from the chosen reference face.",

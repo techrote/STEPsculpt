@@ -1,16 +1,16 @@
-export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat";
+export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "recess";
 export interface FinishRequest {
   mode: FinishMode;
-  target?: "edge" | "vertex";
-  /** Keys from the current committed Model. For vertex mode use vertex keys. */
+  target?: "edge" | "vertex" | "face";
+  /** Keys from the current committed Model. For vertex/face mode use vertex/face keys. */
   edges: readonly number[];
   /** Optional current committed model revision. Strongly recommended; preview has null revision. */
   revision?: number | null;
   /** Optional exclusive body scope; requires the current revision. Rejects a change to other solids. */
   bodyKey?: number;
-  /** Bore modes use outside diameter; other modes use finish size. */
+  /** Bore modes use outside diameter; recess uses retained border; other modes use finish size. */
   size: number;
-  /** Counterbore axial depth or Counterseat straight recess depth. Countersink computes depth from included angle. */
+  /** Counterbore axial depth, Counterseat straight recess depth, or inset pocket depth. Countersink computes depth from included angle. */
   depth?: number;
   radius?: number;
   angle?: number;
@@ -32,6 +32,7 @@ export interface Face {
   key: number; faceId: number; start: number; count: number;
   bodyKeys: number[];
   kind?: string; area?: number; normal?: [number,number,number]; radius?: number;
+  recess?: {center:[number,number,number];width:number;height:number;u:[number,number,number];v:[number,number,number]};
   wires?: {outer: boolean; edges: number[]; complete: boolean}[];
 }
 export interface Model {

@@ -15,13 +15,42 @@ function initialize(wasm){
 
 export async function createStepSession(wasm){
   const oc=await initialize(wasm);
-  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),boreInfo=new Map(),bodies=[],revision=0;
+  let shape,ids=new Map(),verts=new Map(),edgeInfo=new Map(),boreInfo=new Map(),recessInfo=new Map(),bodies=[],revision=0;
   const past=[],future=[],options={tolerance:.04,angularTolerance:.2};
   const hash=e=>oc.ReplicadShapeHasher.HashCode(e,HASH_CODE_MAX);
   const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
   const sub=(a,b)=>a.map((x,i)=>x-b[i]);
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const norm=v=>Math.hypot(...v);
+  // Recover a true rectangular native wire from four complete, connected
+  // straight edges, not from tessellation or a world-axis bounding box.
+  function rectangle(w,byKey,normal){
+    if(!w?.complete||w.edges.length!==4||!normal)return null;
+    const edges=w.edges.map(k=>byKey.get(k));
+    if(edges.some(e=>e?.kind!=="LINE"||e.tips?.length!==2||e.length<=1e-6))return null;
+    const first=edges[0].tips[0],points=[first.point],seen=new Set([first.id]);
+    let end=edges[0].tips[1],remaining=edges.slice(1);
+    for(let i=0;i<3;i++){
+      if(seen.has(end.id))return null;
+      points.push(end.point);seen.add(end.id);
+      const choices=remaining.filter(e=>e.tips.some(t=>t.id===end.id));
+      if(choices.length!==1)return null;
+      const edge=choices[0];remaining=remaining.filter(e=>e!==edge);
+      end=edge.tips.find(t=>t.id!==end.id);
+    }
+    if(end.id!==first.id||remaining.length)return null;
+    const a=sub(points[1],points[0]),b=sub(points[3],points[0]),width=norm(a),height=norm(b);
+    const u=a.map(x=>x/width),v=b.map(x=>x/height);
+    if(!Number.isFinite(width*height)||width<=1e-6||height<=1e-6||
+      Math.abs(dot(u,v))>1e-7||Math.abs(dot(u,normal))>1e-7||Math.abs(dot(v,normal))>1e-7||
+      norm(sub(sub(points[2],points[1]),b))>1e-6)return null;
+    return {center:points[0].map((x,i)=>x+(a[i]+b[i])/2),width,height,u,v};
+  }
+  const corners=r=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>
+    r.center.map((x,k)=>x+i*r.width*r.u[k]/2+j*r.height*r.v[k]/2));
+  function sameRectangle(a,b){
+    return !!a&&!!b&&corners(a).every(x=>corners(b).some(y=>norm(sub(x,y))<1e-6));
+  }
   function clear(a){for(const s of a.splice(0))s.delete();}
   function validate(s){
     if(!isShape3D(s)||s.isNull)throw Error("No CAD solid was found.");
@@ -142,6 +171,13 @@ export async function createStepSession(wasm){
     const faceDetails=m.faceGroups.map((g,i)=>({...g,...faceInfo.get(g.faceId),key:i+1,bodyKeys:owners.face.get(g.faceId)??[]}));
     const edgeDetails=edges.map(g=>({...g,...info.get(g.edgeId),bodyKeys:owners.edge.get(g.edgeId)??[],adjacentFaceCount:adjacentFaces.get(g.edgeId)?.size??0,seam:(seamFaces.get(g.edgeId)?.size??0)>0}));
     const byKey=new Map(edgeDetails.map(e=>[e.key,e])),byFace=new Map(faceDetails.map(f=>[f.faceId,f]));
+    // Label only exclusive, hole-free rectangular planar faces. The eventual
+    // cut still proves that there is sufficient material below the selection.
+    for(const f of faceDetails){
+      const r=rectangle(f.wires?.[0],byKey,f.normal);
+      if(f.kind==="PLANE"&&f.bodyKeys.length===1&&f.wires?.length===1&&f.wires[0].outer&&r&&
+        Math.abs(f.area-r.width*r.height)<=Math.max(1e-6,f.area*1e-6))f.recess=r;
+    }
     // The flat annular shoulder inside a stepped hole is not an exterior
     // opening. At its circular outer boundary the next cylindrical/conical
     // wall has an inward radial normal. Do not reject an exterior round
@@ -246,7 +282,7 @@ export async function createStepSession(wasm){
   }
   function select(s,m){
     shape=s;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));
-    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));boreInfo=new Map(m.edges.filter(e=>e.bore).map(e=>[e.key,e]));bodies=m.bodies;return{model:m};
+    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));boreInfo=new Map(m.edges.filter(e=>e.bore).map(e=>[e.key,e]));recessInfo=new Map(m.faces.filter(f=>f.recess).map(f=>[f.key,f]));bodies=m.bodies;return{model:m};
   }
   function vertexEdit(keys,d){
     const corners=keys.map(k=>verts.get(k)).filter(Boolean);
@@ -367,6 +403,36 @@ export async function createStepSession(wasm){
       const result=candidate;candidate=null;return {s:result,m,depth};
     }finally{profile?.delete();cutter?.delete();candidate?.delete();}
   }
+  function recessEdit(d){
+    if(d.target!=="face"||d.edges.length!==1)throw Error("Select one rectangular planar face.");
+    if(d.revision!==revision)throw Error("Recess selection must match the committed solid revision.");
+    const f=recessInfo.get(d.edges[0]);
+    if(!f)throw Error("Choose a hole-free rectangular planar face, not a curved, open or irregular face.");
+    const scope=bodies.find(b=>b.key===f.bodyKeys[0]),r=f.recess,margin=d.size,depth=d.depth;
+    if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Face is outside the chosen body scope.");
+    if(!Number.isFinite(margin)||margin<=1e-6||2*margin>=Math.min(r.width,r.height)-1e-6)
+      throw Error("Border must be positive and leave a nonzero rectangular pocket.");
+    if(!Number.isFinite(depth)||depth<=1e-6)throw Error("Recess depth must be positive.");
+    const inset={...r,width:r.width-2*margin,height:r.height-2*margin};
+    const bottom={...inset,center:r.center.map((x,i)=>x-depth*f.normal[i])};
+    let profile,dir,cutter,candidate;
+    try{
+      profile=makePolygon(corners(inset));dir=new Vector(f.normal.map(x=>-depth*x));
+      cutter=basicFaceExtrusion(profile,dir);validate(cutter);
+      candidate=shape.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope);
+      const m=read(candidate),removed=Math.abs(measureVolume(shape))-m.volume,expected=inset.width*inset.height*depth;
+      if(m.bodies.length!==bodies.length||Math.abs(removed-expected)>Math.max(1e-6,expected*1e-5))
+        throw Error("Recess intersects a void or outside wall, or changes body connectivity.");
+      const byKey=new Map(m.edges.map(e=>[e.key,e]));
+      const sameNormal=g=>g.normal&&dot(g.normal,f.normal)>.999999;
+      const rim=m.faces.find(g=>sameNormal(g)&&g.bodyKeys.length===1&&g.wires?.length===2&&
+        g.wires.some(w=>w.outer&&sameRectangle(rectangle(w,byKey,g.normal),r))&&
+        g.wires.some(w=>!w.outer&&sameRectangle(rectangle(w,byKey,g.normal),inset)));
+      if(!rim||!m.faces.some(g=>sameNormal(g)&&g.bodyKeys.length===1&&g.bodyKeys[0]===rim.bodyKeys[0]&&sameRectangle(g.recess,bottom)))
+        throw Error("A complete retained border and flat pocket floor could not be verified; avoid breakthrough.");
+      const result=candidate;candidate=null;return {s:result,m,depth};
+    }finally{profile?.delete();dir?.delete();cutter?.delete();candidate?.delete();}
+  }
   async function run(op,d){
     if(op==="open"||op==="demo"||op==="sample"){
       if(op==="open"){
@@ -388,9 +454,9 @@ export async function createStepSession(wasm){
     }
     if(op==="edit"||op==="preview"){
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive outside diameter.");
-        const {s,m,depth}=boreEdit(d);
+      if(["counterbore","countersink","counterseat","recess"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(d.mode==="recess"?"border width.":"outside diameter."));
+        const {s,m,depth}=d.mode==="recess"?recessEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         past.push(shape);if(past.length>20)past.shift().delete();clear(future);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }
