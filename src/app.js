@@ -70,7 +70,7 @@ function ui(){
   $("clear").disabled=b||!n;
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
-  if(state.mode==="recess"){const eligible=face&&n===1&&m?.faces.some(f=>state.chosen.has(f.key)&&f.recess);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
+  if(state.mode==="recess"){const eligible=face&&n===1&&m?.faces.some(f=>state.chosen.has(f.key)&&(f.recess||f.circularRecess));for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   if(boreMode(state.mode)){const eligible=state.target==="edge"&&n===1&&m?.edges.some(e=>state.chosen.has(e.key)&&e.bore);for(const k of ["preview","apply"])$(k).disabled=b||!eligible;}
   $("face-tools").hidden=!face;
   for(const k of ["outer-boundary","inner-boundary"])$(k).disabled=b||!m||!face||!scopedBoundary(k.startsWith("outer")?"outer":"inner").length;
@@ -125,7 +125,7 @@ function describeChains(results){
 function relist(){
   const vertex=state.target==="vertex",face=state.target==="face";
   document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":face?"Face selection":"Edge selection";
-  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":"")+(g.recess?" · rectangular recess":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
+  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":"")+(g.recess?" · rectangular recess":g.circularRecess?" · circular recess":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
 }
 function refresh(){
   unpreview();
@@ -285,7 +285,7 @@ for(const m of modes)$(m).onclick=()=>{
   $("bore-depth-label").textContent=m==="counterseat"?"Straight recess (mm)":"Depth (mm)";
   $("bore-angle").hidden=$("bore-angle-label").hidden=!["countersink","counterseat"].includes(m);
   $("operation-options").hidden=boreMode(m)||m==="recess";
-  $("mode-help").textContent=m==="recess"?"Cut an inset pocket into one hole-free rectangular planar face. Retains an equal border and a flat floor; refuses breakthrough or hidden voids.":boreMode(m)?(m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select one straight bore opening.":"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  $("mode-help").textContent=m==="recess"?"Cut an inset pocket into one hole-free rectangular or circular planar face. Retains an equal border and a flat floor; refuses breakthrough or hidden voids.":boreMode(m)?(m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select one straight bore opening.":"Select one marked straight bore opening (through or flat-bottom blind). The selected end determines the inward direction. Preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
@@ -354,7 +354,7 @@ const helps={
   "both":"Trace away from both endpoints of the seed instead of following just its forward end.",
   "branch":"Stop rather than choosing between multiple eligible continuations. Ties, parametric seams and undirected vertex forks always stop.",
   "size":"Millimeters: use a bevel distance, fillet radius, corner setback or retained border as labeled.",
-  "bore-depth":"Depth below the selected planar rim or rectangular face. Must retain original bore or a native pocket floor.",
+  "bore-depth":"Depth below the selected planar rim or eligible face. Must retain original bore or a native pocket floor.",
   "bore-angle":"Full included cone angle; 90° is the standard example. Depth is calculated from bore and outside diameters.",
   "radius":"Independent radius applied along the newly created bevel shoulders or corner rim.",
   "angle":"45° is equal-distance bevel mode. Other angles are measured from the chosen reference face.",

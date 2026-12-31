@@ -278,3 +278,42 @@ Next: a useful bounded additional face shape (e.g. native circular
 flat-disk recess), or editable rounded pocket corners; retain conservative
 boundary/depth/void and independent-solid checks. General arbitrary trims,
 preexisting holed faces and nonrectangular pockets remain unsupported.
+
+## 2026-12-31 09:01 — native circular planar face recess
+
+Parent: d40df97f5229968157fc19f3a1f60d32457945dc.
+The existing rectangular operation is unchanged. Faces with one complete
+native closed CIRCLE wire, exclusive body membership and consistent disk
+area now expose circularRecess (center and radius); UI labels the shape
+explicitly. The same retained-border and inward-depth controls build a
+native cylinder, not displaced display vertices. A result must preserve
+other solid identities, body count and exact removed volume, and prove
+concentric outer/inner rim circles and a native planar circular floor
+on the same body, at the intended depth. Preview is non-mutating; failed
+operations do not enter history. No arbitrary face offsets, rounded
+rectangles, split-circle arcs, ellipses, pre-holed or curved surfaces.
+
+Native qualification: 53 circular checks including rotated/opposite
+faces, invalid revision/scope/border/depth, independent solids, hidden
+void, hole, cylindrical side, elliptical and two-edge split-circle
+refusal; exact expected volume, retained rim and floor, preview, undo,
+redo and STEP reimport. Existing kernel/session, 139 inspection, 65 body
+scope/chain, 135 bore and 44 rectangular recess controls passed.
+Two independent builds yielded byte-identical standalone HTML,
+10,884,249 bytes SHA256
+849044992fc75ff0be85a380c735e652b10f40cd468de40d2c8c6a8c68408cd8.
+
+Actual DevRig installed Chrome headless offline tested those exact HTML
+bytes (SHA checked after transfer), rejecting curved face/breakthrough,
+previewing a 3 mm retained border and 2 mm inward depth with
+-508.9380 mm³ volume change, cancelling, applying atomically, undo/redo,
+STEP download/reimport and returning to edge selection. No HTTP requests
+or page errors. Inspected 1250x900 capture: continuous annular border,
+visible flat floor, untouched separate box. Synthetic test fixture and
+capture remain receipts, not product assets. This is not human or GPU
+performance qualification.
+
+Next options: independently prove native rounded-rectangle inset with
+strict equal radial corner reduction if analytically bounded, or improve
+edge-chain selection/diagnostics on compound imported bodies. No general
+arbitrary-face claim.

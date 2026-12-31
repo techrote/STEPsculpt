@@ -63,7 +63,7 @@ edge-key sets. Wire membership is not promised in contour traversal order;
 incomplete wires are marked and not offered for boundary selection. Closed
 circular edges expose exact analytic radius and center, not an estimated
 circle from tessellation. Unknown/singular metadata can be omitted. Face
-selection supports guarded rectangular Recess; other finishes use complete wire edges.
+selection supports guarded rectangular and circular Recess; other finishes use complete wire edges.
 The `bodies` array records each native solid's model-local key, same-shape ID
 and exact volume. Each face, edge and vertex has a `bodyKeys` array of all
 solid owners; missing ownership is empty, and shared topology has multiple
@@ -124,17 +124,17 @@ are intentionally not recognized, and this is not a thread/fastener
 standard library.
 
 
-### Native rectangular face recess
+### Native rectangular and circular face recess
 
 A hole-free rectangular planar face with four connected straight native
 edges, exclusive body ownership, and consistent analytic area exposes
-`Face.recess` (center, width, height, orthogonal unit vectors u/v).
+`Face.recess` (center, width, height, orthogonal unit vectors u/v). A hole-free planar disk with a complete, single analytic closed circle and matching area instead exposes `Face.circularRecess` (center, radius).
 Use `target:"face"`, `mode:"recess"`, one face key in `edges`,
 the exact current revision, `size` as positive retained border width,
 and `depth` as positive inward distance in mm. `usedDepth` reports depth.
-The native rectangular prism cut must preserve all other solid identities,
-solid count, exact expected removed volume and the complete rectangular
-border and flat floor on the same resulting body. Curved/multiwire faces,
+The native rectangular prism or circular cylinder cut must preserve all other solid identities,
+solid count, exact expected removed volume and the complete rectangular or annular
+border and flat floor on the same resulting body. Curved/multiwire or split-arc faces,
 oversized borders, breakthrough and void intersections are refused
-atomically. This is an inset rectangular pocket, not a general offset,
+atomically. This is an bounded inset pocket, not a general offset,
 shell or arbitrary planar-face operation.

@@ -62,13 +62,13 @@ and tight blends can fail: an unsuccessful operation does not alter the
 committed solid. Mesh segment count is replaced with CAD display detail;
 curved STEP surfaces remain analytic where the kernel generates them.
 
-### Rectangular face recess
+### Rectangular and circular face recess
 
-Choose **Faces**, select one face labelled rectangular recess, enter the
+Choose **Faces**, select one face labelled rectangular or circular recess, enter the
 retained border and inward depth, then Preview. The operation leaves a
 uniform border and a native flat-bottomed pocket; Apply is one undoable edit.
-Works on rotated or opposite-facing hole-free rectangular planar faces.
-Refuses curved, irregular or already holed faces, zero-width borders,
+Works on rotated or opposite-facing hole-free rectangular planar faces or planar disks with a single closed native circular edge.
+Refuses curved, irregular, split-arc or already holed faces, zero-width borders,
 breakthrough and hidden void intersections. Other solids stay untouched.
 This is not a general offset/shell or arbitrary pocket modeller.
 
@@ -81,6 +81,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
 - `node tests/inspection.mjs` checks native analytic face/rim selection, dimensions, revision guards and synthetic printable tray/compound-solid round trips.
+- `node tests/circular-recess.mjs` tests native circular pockets, annular border and floor, rejected voids/holes, opposite/rotated faces, scope, and STEP history/export.
 - `node tests/recess.mjs` tests native rectangular pocket, complete border and floor, wrong scope, voids, opposite/rotated faces, and STEP history/export.
 - `node tests/session.mjs` checks independent documents, API lifecycle
   and parallel imports/exports in Node.
