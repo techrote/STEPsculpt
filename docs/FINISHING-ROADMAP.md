@@ -14,8 +14,10 @@ must produce a validated CAD solid and a usable STEP round trip.
   normal views are implemented and browser-qualified. Axis-plane and native selected-planar-face offset section inspection with
   flip/uncapped clipped viewport and native per-body plane intersection area are implemented. Explicit arbitrary-plane inspection using a normalized custom normal and signed distance
   is implemented. Native read-only directional material interval probe along a line is implemented;
-  not a minimum-wall-thickness map. Still open: large assembly navigation and
-  minimum wall-thickness search.
+  not a minimum-wall-thickness map. Native-owned body viewport isolation, exact
+  scoped picking and display fit are implemented; full STEP/STL exports remain
+  complete, and topology-changing edit/section boundaries are explicit. Still
+  open: broader large assembly navigation and minimum wall-thickness search.
 - **B — Native finishing.** Expand chain/corner coverage, robust rolling-ball
   blends, asymmetric/angled bevels and compound chamfillets/flatillets.
   Preserve committed geometry on failure; define exact failure and fallback

@@ -38,8 +38,13 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    a witness pair is not a unique solution. Global selection can span bodies.
    For multi-solid STEP files choose a **Selection scope** by native body
    volume. Click, All, boundary transfer and chain extension then target only
-   that body's exclusive edges, vertices and faces. All parts remain visible;
-   other bodies still occlude ordinary picks. The scoped kernel checks that
+   that body's exclusive edges, vertices and faces. By default all parts remain visible;
+   other bodies still occlude ordinary picks. **Isolate scoped body** hides other
+   bodies and fits the selected body's view, preserving native picks, full CAD
+   and STL exports, and the geometry itself. Requires complete exclusive display
+   ownership. Remesh retains isolation by native identity; preview temporarily
+   shows all bodies, and section inspection or committed geometry changes clear
+   isolation. The scoped kernel checks that
    all other solids retain native identity before accepting a candidate.
    Chain diagnostics state why tracing stopped (branch, tangent tie, seam,
    closed ring/loop, angle, crease or configured limit).

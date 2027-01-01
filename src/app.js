@@ -8,6 +8,7 @@ import {LineMaterial} from "three/addons/lines/LineMaterial.js";
 import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
 import {boundaryKeys,selectionFacts,inBody,clearanceDisplay,matchingBoreKeys} from "./inspection.js";
 import {capturePreset,parsePreset,serializePreset,addPreset,maxPresetBytes} from "./presets.js";
+import {isolateBodyDisplay} from "./body-view.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
 const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","reduce","deepen","recess"];
@@ -19,7 +20,7 @@ let renderer;
 try {renderer=new T.WebGLRenderer({antialias:true});}catch(e){say("This browser cannot start WebGL 2.",true);throw e;}
 renderer.localClippingEnabled=true;renderer.setClearColor("#162028");renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));view.prepend(renderer.domElement);
 const scene=new T.Scene(),perspective=new T.PerspectiveCamera(42,1,.01,100000),orthographic=new T.OrthographicCamera(-1,1,1,-1,.01,100000);
-let cam=perspective,orbit,viewDirection=null,viewSpan=1;
+let cam=perspective,orbit,viewDirection=null,viewSpan=1,bodyView=null,visibleFaces=[];
 cam.up.set(0,0,1);cam.position.set(42,-55,44);
 function attachOrbit(target){
   orbit?.dispose();orbit=new OrbitControls(cam,renderer.domElement);orbit.enableDamping=true;
@@ -165,6 +166,9 @@ function showSection(receipt){
     areaFacts+="; coplanar surface contact may have area, not thickness";
   }else if(region?.status==="unavailable"&&typeof region.reason==="string")areaFacts=" · Area unavailable: "+region.reason;
   else throw Error("Invalid native section area receipt.");
+  // Section receipts describe all bodies; restore full visibility before
+  // clipping and never imply that a global receipt describes only one body.
+  if(state.isolate){state.isolate=false;drawModel(state.model);fit();}
   state.section=receipt;
   geometry(sectionContour,receipt.segments);sectionClip();
   solid.geometry.computeBoundingBox();const center=solid.geometry.boundingBox.getCenter(new T.Vector3()).toArray();
@@ -238,7 +242,7 @@ function fit(){
   // Otherwise damping can keep moving the target after an immediate Fit.
   orbit.enableDamping=false;orbit.update();orbit.enableDamping=true;
   solid.geometry.computeBoundingSphere();
-  const s=solid.geometry.boundingSphere,r=Math.max(.1,s.radius);
+  const s=bodyView?new T.Box3(new T.Vector3(...bodyView.min),new T.Vector3(...bodyView.max)).getBoundingSphere(new T.Sphere()):solid.geometry.boundingSphere,r=Math.max(.1,s.radius);
   orbit.target.copy(s.center);
   if(cam===perspective)cam.position.copy(s.center).add(new T.Vector3(1,-1.4,1).normalize().multiplyScalar(r*3.4));
   else{viewSpan=r*2.3;cam.zoom=1;cam.position.copy(s.center).addScaledVector(viewDirection,r*3.4);}
@@ -283,6 +287,10 @@ function ui(){
   for(const k of ["open","demo","sample"])$(k).disabled=b;
   for(const k of ["save","frame","all","edge-list","stl","detail","body-filter","view-direction"])$(k).disabled=b||!m;
   $("export-body").disabled=b||!m||state.bodyKey===null||!!state.preview||!!state.section;
+  $("body-isolate").disabled=b||!m||m.bodies.length<2||state.bodyKey===null||!!state.preview||!!state.section;
+  $("body-isolate").setAttribute("aria-pressed",!!state.isolate);
+  $("body-isolate").textContent=state.isolate?"Show all bodies":"Isolate scoped body";
+  bodyFacts();
   $("matching-bores").disabled=b||!m||!!state.preview||!!state.section||state.target!=="edge"||n!==1||matchingBoreKeys(m,[...state.chosen][0],state.bodyKey).length<2;
   $("clear").disabled=b||!n;$("face-view").disabled=b||!faceViewNormal();
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
@@ -334,14 +342,18 @@ function linePoints(keys){
   return Float32Array.from(r);
 }
 function drawModel(m){
-  geometry(solid,m.positions);solid.geometry.setIndex(new T.BufferAttribute(m.triangles,1));
+  // A preview may have different native topology. Never reuse committed face
+  // keys to hide its bodies; its complete mesh is always shown.
+  bodyView=m===state.model&&state.isolate?isolateBodyDisplay(m,state.bodyKey):null;
+  visibleFaces=bodyView?.faces??m.faces;
+  geometry(solid,m.positions);solid.geometry.setIndex(new T.BufferAttribute(bodyView?.triangles??m.triangles,1));
   solid.material.flatShading=!$("smooth").checked;solid.material.needsUpdate=true;
   if(m.normals.length===m.positions.length)solid.geometry.setAttribute("normal",new T.BufferAttribute(m.normals,3));
   else solid.geometry.computeVertexNormals();
-  geometry(outline,m.lines);geometry(hover,new Float32Array());hover.userData.key=null;
+  geometry(outline,bodyView?.lines??m.lines);geometry(hover,new Float32Array());hover.userData.key=null;
 }
 function unpreview(){
-  if(!state.preview)return;state.preview=false;drawModel(state.model);updatePalette();
+  if(!state.preview)return;state.preview=false;drawModel(state.model);updatePalette();if(state.isolate)fit();
 }
 const inScope=e=>inBody(e,state.bodyKey);
 const collection=()=> (state.target==="vertex"?state.model?.vertices:state.target==="face"?state.model?.faces:state.model?.edges)?.filter(inScope);
@@ -355,8 +367,13 @@ function updateBodySelector(){
   $("body-filter").replaceChildren(new Option("All bodies",""),...(m?.bodies??[]).map(b=>
     new Option("Body "+b.key+" · "+b.volume.toLocaleString(undefined,{maximumFractionDigits:2})+" mm³",b.key)));
   $("body-filter").value=state.bodyKey??"";
-  const shared=m?[...m.edges,...m.faces,...m.vertices].filter(e=>e.bodyKeys?.length!==1).length:0;
-  $("body-facts").textContent=m?m.bodies.length+" solid "+(m.bodies.length===1?"body":"bodies")+(shared?" · "+shared+" shared/unclassified entities available globally":"")+(state.bodyKey!==null?" · Exclusive selection; all bodies remain visible/exportable.":""):"";
+  bodyFacts();
+}
+function bodyFacts(){
+  const m=state.model,shared=m?[...m.edges,...m.faces,...m.vertices].filter(e=>e.bodyKeys?.length!==1).length:0;
+  $("body-facts").textContent=m?m.bodies.length+" solid "+(m.bodies.length===1?"body":"bodies")+
+    (shared?" · "+shared+" shared/unclassified entities available globally":"")+
+    (state.bodyKey!==null?" · Exclusive selection; "+(bodyView?"only scoped body visible; full exports include all bodies.":state.isolate&&state.preview?"preview shows all bodies; scope isolation resumes on cancel.":"all bodies remain visible/exportable."):""):"";
 }
 function clearChainDiagnostics(){$("chain-diagnostics").textContent="";}
 function describeChains(results){
@@ -389,7 +406,7 @@ function refresh(){
   ui();
 }
 function display(m,reframe=false){
-  clearSection();clearSectionReference();unpreview();state.measureRef=null;state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);sectionOffset();
+  clearSection();clearSectionReference();unpreview();state.measureRef=null;state.model=m;state.bodyKey=null;state.isolate=false;state.chosen.clear();drawModel(m);sectionOffset();
   clearChainDiagnostics();updateBodySelector();relist();
   $("metrics").textContent=m.edges.length+" CAD edges · "+m.volume.toLocaleString(undefined,{maximumFractionDigits:4})+" mm³ · "+m.bodies.length+(m.bodies.length===1?" body":" bodies");
   solid.geometry.computeBoundingBox();const s=solid.geometry.boundingBox.getSize(new T.Vector3()).toArray();
@@ -409,7 +426,8 @@ function pick(x,y){
     const hit=ray.intersectObject(solid,false)[0];
     if(!hit)return null;
     const offset=hit.faceIndex*3;
-    return m.faces.find(f=>offset>=f.start&&offset<f.start+f.count&&inScope(f))?.key??null;
+    const visible=visibleFaces.find(f=>offset>=f.start&&offset<f.start+f.count);
+    return m.faces.find(f=>f.key===visible?.key&&inScope(f))?.key??null;
   }
   const surface=solid.visible&&$("xray").getAttribute("aria-pressed")!=="true"?ray.intersectObject(solid,false)[0]:null;
   let min=Math.max(2,Math.min(30,+$("pick-radius").value||8))**2, key=null, bestDepth=Infinity;
@@ -481,7 +499,7 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      clearSection();clearSectionReference();clearClearance();state.measureRef=null;state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      clearSection();clearSectionReference();clearClearance();state.measureRef=null;state.model=null;state.preview=false;state.bodyKey=null;state.isolate=false;bodyView=null;visibleFaces=[];state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
       faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
@@ -518,10 +536,22 @@ view.addEventListener("dragleave",()=>view.classList.remove("drag"));
 view.addEventListener("drop",e=>{e.preventDefault();view.classList.remove("drag");load(e.dataTransfer.files[0]);});
 $("body-filter").onchange=()=>{
   if(!state.model||state.busy)return;
+  const wasIsolated=!!state.isolate;
   unpreview();state.measureRef=null;state.bodyKey=$("body-filter").value?Number($("body-filter").value):null;
-  state.chosen.clear();clearChainDiagnostics();updateBodySelector();relist();
-  hover.userData.key=null;geometry(hover,new Float32Array());refresh();
-  say(state.bodyKey===null?"Global selection scope.":"Selecting exclusive topology of Body "+state.bodyKey+". All bodies remain visible.");
+  state.chosen.clear();clearChainDiagnostics();
+  if(state.bodyKey===null)state.isolate=false;
+  let issue=null;
+  if(wasIsolated)try{drawModel(state.model);}catch(error){state.isolate=false;drawModel(state.model);issue=error.message;}
+  else{hover.userData.key=null;geometry(hover,new Float32Array());}
+  updateBodySelector();relist();refresh();if(wasIsolated)fit();
+  say(issue??(state.bodyKey===null?"Global selection scope.":"Selecting exclusive topology of Body "+state.bodyKey+(state.isolate?". Scoped body isolated.":". All bodies remain visible.")),!!issue);
+};
+$("body-isolate").onclick=()=>{
+  if($("body-isolate").disabled)return;
+  const before=!!state.isolate;state.isolate=!before;
+  try{drawModel(state.model);}catch(error){state.isolate=before;drawModel(state.model);say(error.message,true);ui();return;}
+  state.measureRef=null;refresh();fit();
+  say(state.isolate?"Scoped body isolated for viewing only. Full CAD and STL exports retain all bodies.":"All bodies visible. CAD geometry unchanged.");
 };
 $("edge-list").onchange=()=>{clearChainDiagnostics();state.chosen=new Set([...$("edge-list").selectedOptions].map(o=>+o.value));refresh();};
 $("all").onclick=()=>{clearChainDiagnostics();state.chosen=new Set(collection().map(g=>g.key));refresh();};
@@ -688,7 +718,7 @@ for(const k of ["size","radius","angle","side","clamp","bore-depth","bore-angle"
 $("preview").onclick=()=>{
   if(state.preview){refresh();say("Preview dismissed. Solid unchanged.");return;}
   act("Building CAD preview.",async()=>{
-    const data=editData(),{model,usedSize,usedDepth}=await send("preview",data);drawModel(model);clearClearance();state.preview=true;updatePalette();
+    const data=editData(),{model,usedSize,usedDepth}=await send("preview",data);drawModel(model);clearClearance();state.preview=true;updatePalette();if(state.isolate)fit();
     for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());
     faceHighlight.visible=false;
     const delta=model.volume-state.model.volume;
@@ -768,9 +798,11 @@ $("smooth").onchange=()=>{solid.material.flatShading=!$("smooth").checked;solid.
 $("detail").onchange=()=>act("Refreshing display mesh.",async()=>{
   const field=state.target==="face"?"faceId":state.target==="vertex"?"id":"edgeId";
   const identities=new Set(collection().filter(g=>state.chosen.has(g.key)).map(g=>g[field]));
-  const bodyId=state.model.bodies.find(b=>b.key===state.bodyKey)?.id;
+  const bodyId=state.model.bodies.find(b=>b.key===state.bodyKey)?.id,wasIsolated=!!state.isolate;
   const {model}=await send("remesh",{tolerance:Number($("detail").value)});display(model);
   state.bodyKey=model.bodies.find(b=>b.id===bodyId)?.key??null;
+  state.isolate=wasIsolated&&state.bodyKey!==null;
+  try{drawModel(model);}catch{state.isolate=false;drawModel(model);}
   updateBodySelector();relist();
   state.chosen=new Set(collection().filter(g=>identities.has(g[field])).map(g=>g.key));refresh();
   say("Display detail updated. CAD geometry unchanged.");
@@ -778,7 +810,12 @@ $("detail").onchange=()=>act("Refreshing display mesh.",async()=>{
 $("stl").onclick=()=>{
   refresh();
   const binary=$("stl-encoding").value==="binary";
-  let result=new STLExporter().parse(solid,{binary});
+  // The viewport may contain just one body's triangle indices; STL continues
+  // to export the complete committed display mesh, not the filtered view.
+  const full=new T.BufferGeometry();full.setAttribute("position",new T.BufferAttribute(state.model.positions,3));
+  full.setIndex(new T.BufferAttribute(state.model.triangles,1));
+  let result;
+  try{result=new STLExporter().parse(new T.Mesh(full,solid.material),{binary});}finally{full.dispose();}
   if(!binary){
     const dp=Math.max(3,Math.min(12,Math.floor(Number($("stl-precision").value)||7)));
     result=result.replace(/(vertex )([^\n]+)/g,(_,a,b)=>a+b.trim().split(/\s+/).map(x=>Number(x).toFixed(dp)).join(" "));
