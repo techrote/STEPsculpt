@@ -893,6 +893,98 @@ export async function createStepSession(wasm){
     }catch{return unavailable("Native sectional faces could not be validated.");}
     finally{patch?.delete();builder?.delete();location?.delete();areaPlane?.delete();bounds?.delete();}
   }
+  // A bounded native line common measures material intervals rather than a
+  // clearance between two unrelated surfaces or a mesh-derived thickness.
+  // A second common against every native boundary shell rejects a line lying
+  // on a surface (including cylindrical tangency), even if solid common
+  // returns the same edge. Point-only contacts never count as thickness.
+  function thickness(d){
+    if(d.revision!==revision)throw Error("Thickness probe is stale; inspect the current committed solid.");
+    const valid=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+    if(!valid(d.origin)||d.origin.some(x=>Math.abs(x)>1e9)||!valid(d.direction))
+      throw Error("Enter a finite model point and nonzero probe direction.");
+    const len=norm(d.direction);
+    if(!Number.isFinite(len)||len<1e-12||len>1e9)throw Error("Invalid probe direction magnitude.");
+    if(!bodies.length||bodies.length>32)throw Error("Thickness probe is limited to 1–32 native bodies.");
+    const n=d.direction.map(x=>x/len),origin=d.origin.slice();
+    const project=p=>dot(n,sub(p,origin));
+    let bounds,line;
+    const common=(target,callback)=>{
+      let args,tools,tool,result,check;
+      try{
+        args=new oc.NCollection_List_TopoDS_Shape();args.Append(target);
+        tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(line.wrapped);
+        tool=new oc.BRepAlgoAPI_Common();tool.SetArguments(args);tool.SetTools(tools);
+        tool.SetNonDestructive(true);tool.SetToFillHistory(false);tool.Build();
+        if(!tool.IsDone()||tool.HasErrors())throw Error("Native probe common failed.");
+        result=tool.Shape();
+        if(!result.IsNull()){
+          check=new oc.BRepCheck_Analyzer(result,true,false,false);
+          if(!check.IsValid())throw Error("Invalid native probe topology.");
+          for(const item of iterTopo(result,"edge")){
+            const e=castAndDelete(item);
+            try{callback(e);}finally{e.delete();}
+          }
+        }
+      }finally{check?.delete();result?.delete();tool?.delete();tools?.delete();args?.delete();}
+    };
+    try{
+      bounds=shape.boundingBox;const [lo,hi]=bounds.bounds;
+      const center=lo.map((v,i)=>v/2+hi[i]/2),radius=norm(sub(hi,lo))/2;
+      const t=project(center),span=radius+Math.max(1,radius*.01);
+      if(!lo.concat(hi,center).every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||radius>1e9||
+        !Number.isFinite(t)||Math.abs(t)>2e9)throw Error("Model bounds exceed the supported thickness range.");
+      const point=t=>origin.map((v,i)=>v+t*n[i]);
+      line=makeLine(point(t-span),point(t+span));
+      const tol=1e-6+64*Number.EPSILON*Math.max(...lo.concat(hi,origin).map(Math.abs));
+      const parts=[],seen=new Set();let count=0;
+      for(const solid of iterTopo(shape.wrapped,"solid")){
+        try{
+          const owner=bodies.find(b=>b.id===hash(solid));
+          if(!owner||seen.has(owner.key))throw Error("Ambiguous probe body identity.");
+          seen.add(owner.key);
+          // Every solid boundary shell must be clear of coincident intervals.
+          // Shells include the surfaces of internal cavities as well as the outside.
+          let shells=0;
+          for(const shell of iterTopo(solid,"shell")){
+            shells++;
+            try{common(shell,e=>{if(!Number.isFinite(e.length)||e.length>0)throw Error("Probe lies on a native boundary; move the point off the surface.");});}
+            finally{shell.delete();}
+          }
+          if(!shells)throw Error("Native solid has no boundary shell.");
+          const intervals=[];
+          common(solid,e=>{
+            const length=e.length;
+            if(!Number.isFinite(length)||length<0)throw Error("Invalid probe interval length.");
+            if(length===0)return;
+            if(length<=tol)throw Error("Native interval lies below the probe resolution.");
+            if(++count>4096||e.geomType!=="LINE")throw Error("Native probe intervals exceed supported linear topology.");
+            const ends=[];
+            for(const i of [0,1]){
+              const v=e.pointAt(i);let p;try{p=v.toTuple();}finally{v.delete();}
+              const offset=project(p);
+              if(!p.every(Number.isFinite)||Math.abs(offset-t)>span+tol||norm(sub(p,point(offset)))>tol)
+                throw Error("Native probe endpoint is outside the requested line.");
+              ends.push(offset);
+            }
+            const [start,end]=ends.sort((a,b)=>a-b);
+            if(Math.abs(end-start-length)>tol*Math.max(1,length))throw Error("Native probe length does not match interval endpoints.");
+            intervals.push({start,end,length:end-start});
+          });
+          intervals.sort((a,b)=>a.start-b.start);
+          for(let i=1;i<intervals.length;i++)if(intervals[i].start<intervals[i-1].end-tol)
+            throw Error("Overlapping intervals within one native body are ambiguous.");
+          const total=intervals.reduce((sum,v)=>sum+v.length,0);
+          if(!Number.isFinite(total))throw Error("Invalid material length sum.");
+          parts.push({bodyKey:owner.key,total,intervals});
+        }finally{solid.delete();}
+      }
+      const total=parts.reduce((sum,p)=>sum+p.total,0);
+      if(parts.length!==bodies.length||!Number.isFinite(total))throw Error("Incomplete native thickness result.");
+      parts.sort((a,b)=>a.bodyKey-b.bodyKey);
+      return {revision,origin,direction:n,parts,total};
+    }finally{line?.delete();bounds?.delete();}
+  }
   // Intersect the committed B-rep with an analytic infinite plane. The
   // result is read-only topology: edge lengths are native, polylines are
   // a bounded display approximation, never exported or made selectable.
@@ -969,6 +1061,7 @@ export async function createStepSession(wasm){
     if(op==="history")return {revision,history:history()};
     if(op==="measure")return clearance(d);
     if(op==="section")return section(d);
+    if(op==="thickness")return thickness(d);
     if(op==="remesh"){
       if(![.01,.04,.15].includes(d.tolerance))throw Error("Unknown display quality.");
       const before={...options};
@@ -1064,6 +1157,7 @@ export async function createStepSession(wasm){
       }
       if(op==="measure")data={...data,keys:Array.isArray(data.keys)?[...data.keys]:[],
         ...(data.refs===undefined?{}:{refs:Array.isArray(data.refs)?data.refs.map(r=>r&&{target:r.target,key:r.key}):null})};
+      if(op==="thickness")data={revision:data.revision,origin:Array.isArray(data.origin)?[...data.origin]:null,direction:Array.isArray(data.direction)?[...data.direction]:null};
       if(op==="exportBody")data={revision:data.revision,bodyKey:data.bodyKey};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{

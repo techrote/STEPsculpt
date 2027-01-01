@@ -70,9 +70,11 @@ function emphasis(color,width,order){
   group.visible=false;return group;
 }
 const selected=emphasis("#ffca76",8,3);
-const sectionContour=emphasis("#7ceefc",3,11);
+const sectionContour=emphasis("#7ceefc",3,11),thicknessLine=emphasis("#f8b66d",4,13);
+const probeInputs=["probe-x","probe-y","probe-z"];
+function clearProbe(){thicknessLine.visible=false;$("probe-facts").textContent="";}
 function clearSection(){
-  state.section=null;sectionContour.visible=false;
+  state.section=null;sectionContour.visible=false;clearProbe();
   solid.material.clippingPlanes=[];outline.material.clippingPlanes=[];
   $("section-facts").textContent="";
 }
@@ -165,6 +167,9 @@ function showSection(receipt){
   else throw Error("Invalid native section area receipt.");
   state.section=receipt;
   geometry(sectionContour,receipt.segments);sectionClip();
+  solid.geometry.computeBoundingBox();const center=solid.geometry.boundingBox.getCenter(new T.Vector3()).toArray();
+  const shift=coordinate-center.reduce((sum,x,i)=>sum+x*n[i],0);
+  probeInputs.forEach((id,i)=>$(id).value=String(Number((center[i]+shift*n[i]).toFixed(6))));
   $("section-facts").textContent=receipt.edges.length+" native section edges · "+receipt.length.toFixed(4)+
     " mm total curve length"+(receipt.edges.length===0?" · no section curves at this plane":"")+
     (axis==="face"?" · from Face "+ref.key+" at signed "+receipt.offset+" mm":"")+areaFacts+". Cyan curves approximate native geometry for display; no new CAD edges are selectable.";
@@ -212,7 +217,7 @@ const marker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#b
 const pickedMarker=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:"#ffca76",size:10,sizeAttenuation:false,depthTest:false}));
 pickedMarker.renderOrder=5;
 outline.renderOrder=1;selected.renderOrder=3;hover.renderOrder=4;
-scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker,clearanceLine,clearanceEnds,sectionContour);
+scene.add(solid,faceHighlight,outline,selected,hover,marker,pickedMarker,clearanceLine,clearanceEnds,sectionContour,thicknessLine);
 new ResizeObserver(()=>{
   renderer.setSize(view.clientWidth,view.clientHeight,false);projection();
 }).observe(view);
@@ -308,6 +313,7 @@ function ui(){
   $("section-normal-options").hidden=!customAxis;
   if(customAxis&&!customSectionNormal())$("section-run").disabled=true;
   $("section-exit").disabled=b||!sliced;$("section-flip").disabled=b||!sliced;
+  $("probe-run").disabled=b||!sliced;for(const id of probeInputs)$(id).disabled=b||!sliced;
   $("section-use-face").disabled=b||sliced||!selectedSectionFace();
   $("section-axis").querySelector('option[value="face"]').disabled=!sectionReference();
   for(const k of ["select-edge","select-vertex","select-face"])$(k).disabled=b||sliced;
@@ -475,7 +481,7 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      clearClearance();state.measureRef=null;state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      clearSection();clearSectionReference();clearClearance();state.measureRef=null;state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
       faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
@@ -573,6 +579,40 @@ $("section-run").onclick=()=>act("Computing native section…",async()=>{
   const receipt=await send("section",{revision:state.model.revision,axis,offset:Number($("section-offset").value),...(axis==="face"?{faceKey:ref.key}:axis==="custom"?{normal}:{})});
   state.chosen.clear();clearChainDiagnostics();refresh();
   showSection(receipt);say("Native section ready. Inspection only; solid unchanged.");
+});
+for(const id of probeInputs)$(id).oninput=clearProbe;
+$("probe-run").onclick=()=>act("Measuring material intervals along native section normal…",async()=>{
+  clearProbe();const section=state.section;
+  if(!section||section.revision!==state.model.revision)throw Error("Inspect a committed section first.");
+  const values=probeInputs.map(id=>$(id).value.trim()),origin=values.map(Number);
+  if(!values.every(Boolean)||!origin.every(Number.isFinite))throw Error("Enter three finite model coordinates.");
+  const r=await send("thickness",{revision:section.revision,origin,direction:section.normal});
+  const validPair=(v,w)=>Array.isArray(v)&&v.length===3&&v.every((x,i)=>Number.isFinite(x)&&Math.abs(x-w[i])<1e-7);
+  if(r.revision!==section.revision||!validPair(r.origin,origin)||!validPair(r.direction,section.normal)||
+    !Array.isArray(r.parts)||r.parts.length!==state.model.bodies.length||new Set(r.parts.map(p=>p.bodyKey)).size!==r.parts.length||
+    !Number.isFinite(r.total)||r.total<0)throw Error("Invalid native thickness receipt.");
+  const points=[],facts=[];let total=0,count=0;
+  const fmt=x=>x.toFixed(4);
+  for(const p of r.parts){
+    if(!state.model.bodies.some(b=>b.key===p.bodyKey)||!Array.isArray(p.intervals)||!Number.isFinite(p.total)||p.total<0)
+      throw Error("Invalid native body thickness receipt.");
+    let sum=0,previous=-Infinity;
+    for(const v of p.intervals){
+      if(![v.start,v.end,v.length].every(Number.isFinite)||v.end<=v.start||v.start<previous-1e-5||Math.abs(v.end-v.start-v.length)>1e-6*Math.max(1,v.length))
+        throw Error("Invalid native material interval.");
+      previous=v.end;sum+=v.length;count++;
+      if(count>4096)throw Error("Too many native material intervals.");
+      for(const t of [v.start,v.end])points.push(...origin.map((x,i)=>x+t*r.direction[i]));
+    }
+    if(Math.abs(sum-p.total)>1e-6*Math.max(1,sum))throw Error("Invalid native material length subtotal.");
+    total+=sum;
+    const shown=p.intervals.slice(0,8).map(v=>fmt(v.length)+" mm ["+fmt(v.start)+", "+fmt(v.end)+"]");
+    facts.push("Body "+p.bodyKey+": "+fmt(sum)+" mm"+(shown.length?" — "+shown.join("; ")+(p.intervals.length>8?"; +"+(p.intervals.length-8)+" more":""):" — no material"));
+  }
+  if(Math.abs(total-r.total)>1e-6*Math.max(1,total))throw Error("Invalid native material length total.");
+  geometry(thicknessLine,Float32Array.from(points));
+  $("probe-facts").textContent=fmt(total)+" mm total native material length · "+count+" interval(s) · "+facts.join(" | ")+". Signed endpoint distances from probe point along the section normal. Separate bodies may overlap; sum is not an assembly union or minimum wall thickness.";
+  say("Native material probe ready. Solid unchanged.");
 });
 $("clearance-pin").onclick=()=>{
   if(!state.model||state.chosen.size!==1||state.preview||state.section)return;

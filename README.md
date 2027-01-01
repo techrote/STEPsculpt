@@ -135,6 +135,14 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 - `node tests/polygon-recess.mjs` verifies a clipped-corner native polygon pocket, exact equal-distance border/floor, reimport, rotated/opposite faces, invalid corners and hidden voids.
 - `node tests/rounded-recess.mjs` verifies native equal-radius rounded-rectangle pocket, complete analytic border and floor, unequal-radius/void/refusal, rotated/opposite faces and STEP history/export.
 - `node tests/circular-recess.mjs` tests native circular pockets, annular border and floor, rejected voids/holes, opposite/rotated faces, scope, and STEP history/export.
+- `node tests/thickness.mjs` tests native material-length intervals along a
+  line, multiple walls/voids, boundary and stale-input refusals, rotated and
+  overlapping separate bodies, read-only history and STEP round trips. Run
+  `node tests/thickness-browser.cjs <playwright directory> <Chromium executable>`
+  for the offline inspector. Open a section, open **Material thickness along
+  normal**, and enter model XYZ (mm). The orange intervals are native material
+  along that direction; air gaps stay open. This is not minimum wall thickness
+  or the material union of overlapping bodies.
 - `node tests/recess.mjs` tests native rectangular pocket, complete border and floor, wrong scope, voids, opposite/rotated faces, and STEP history/export.
 - `node tests/history.mjs` checks native complex finishing, direct history restoration, requested/effective clamp, invalid and stale requests, branch behavior, preview isolation, and the 20-edit retention bound. Set STEP_HISTORY_FILE for the synthetic two-body browser fixture; run `node tests/history-browser.cjs <playwright-core directory> <Chrome executable> <fixture>` to qualify the offline UI.
 - `node tests/session.mjs` checks independent documents, API lifecycle

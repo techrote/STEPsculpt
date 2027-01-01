@@ -185,6 +185,25 @@ Stale revisions, invalid/nonfinite offsets, excessive complexity and
 unresolved native intersections are refused. No edits, history event,
 selection keys, cap, thickness calculation or clipping geometry in STEP export.
 
+### Native material interval (directional thickness) probe
+
+`execute("thickness", {revision, origin:[x,y,z], direction:[nx,ny,nz]})`
+intersects a line with the current committed native B-rep separately for each
+solid. Output `parts` contains `{bodyKey,total,intervals:[{start,end,length}]}`;
+start/end are signed distances in mm from the chosen point along the normalized
+direction. `total` sums material lengths, never open-air gaps. Multiple separated
+walls appear as separate intervals; overlapping bodies remain separate and
+count twice in the sum. This is a directional probe at one line, **not** a
+minimum wall-thickness map or assembly-union thickness. The line is bounded
+from native model bounds, not display triangles. A second native common
+against solid boundary shells refuses positive intervals coincident with an
+outer or cavity face; point-only tangency has zero material length. Invalid
+or stale inputs, ambiguous native topology, more than 32 bodies, more than
+4096 intervals, or nonzero sub-resolution intervals fail closed. Reads are
+nonmutating and do not create undo history. In the offline UI, inspect a
+section first, open Material thickness along normal, then set XYZ and measure.
+Orange interval segments are display-only and never selectable/exported.
+
 ### Native bore finishes
 
 A recognized `Edge.bore` describes a single complete circular rim shared by
