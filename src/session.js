@@ -548,6 +548,12 @@ export async function createStepSession(wasm){
       return {r,R:r,axis,c,depth,cylindricalDepth:0,expected,boreDepth:e.bore.depth,kind:"blind"};
     }
     const R=d.size/2;
+    if(d.mode==="reduce"){
+      if(!(R>1e-6&&R<r-1e-6))throw Error("Final bore diameter must be positive and smaller than the original diameter.");
+      const depth=e.bore.depth,expected=Math.PI*depth*(r*r-R*R);
+      if(!Number.isFinite(expected)||expected<=0)throw Error("Added bore volume must be finite and positive.");
+      return {r,R,axis,c,depth,cylindricalDepth:0,expected,boreDepth:depth,kind:e.bore.kind};
+    }
     if(!(R>r+1e-6))throw Error("Outside diameter must exceed the original bore diameter.");
     if(d.mode==="ream"){
       const depth=e.bore.depth,expected=Math.PI*depth*(R*R-r*r);
@@ -571,9 +577,9 @@ export async function createStepSession(wasm){
     const {r,R,axis,c,depth,cylindricalDepth}=plan;
     const circle=(x,radius,h)=>x.kind==="CIRCLE"&&Math.abs(x.radius-radius)<1e-6&&x.center&&norm(sub(x.center,c.map((v,i)=>v+h*axis[i])))<1e-6;
     if(!m.edges.some(x=>x.closed&&circle(x,R,0)))throw Error("Requested analytic lip could not be verified.");
-    if(d.mode==="ream"||d.mode==="deepen"){
+    if(d.mode==="ream"||d.mode==="deepen"||d.mode==="reduce"){
       const lip=m.edges.find(x=>x.closed&&circle(x,R,0)&&x.bore?.kind===plan.kind&&Math.abs(x.bore.depth-depth)<1e-6);
-      if(!lip||!m.edges.some(x=>x.closed&&circle(x,R,depth)))throw Error(d.mode==="deepen"?"Requested deeper cylindrical bore and flat blind floor could not be verified.":"Requested straight enlarged bore and original termination could not be verified.");
+      if(!lip||!m.edges.some(x=>x.closed&&circle(x,R,depth)))throw Error(d.mode==="deepen"?"Requested deeper cylindrical bore and flat blind floor could not be verified.":d.mode==="reduce"?"Requested straight reduced bore and original termination could not be verified.":"Requested straight enlarged bore and original termination could not be verified.");
     }
     if(d.mode==="counterseat"){
       // OCCT may split the lower circle at the independent cone/cylinder seams.
@@ -597,7 +603,7 @@ export async function createStepSession(wasm){
         throw Error("Requested cylindrical recess and conical seat could not be verified.");
     }
   }
-  function flatDeepenRoot(s,count){
+  function flatBoreRoot(s,count){
     const T=oc.TopAbs_ShapeEnum,type=s.wrapped.ShapeType();
     if(type===T.TopAbs_SOLID)return count===1;
     if(type!==T.TopAbs_COMPOUND||s.wrapped.NbChildren()!==count)return false;
@@ -605,15 +611,15 @@ export async function createStepSession(wasm){
     try{return !connected.length&&groups.every(g=>g.IsSame(s.wrapped));}
     finally{groups.forEach(g=>g.delete());connected.forEach(c=>c.delete());}
   }
-  function nonDestructiveBoreCut(stock,cutter,scope){
+  function nonDestructiveBoreBoolean(stock,cutter,scope,add=false){
     let args,tools,cut,raw,unify,clean,builder,compound;
     const old=[],parts=[];
     try{
       args=new oc.NCollection_List_TopoDS_Shape();args.Append(stock.wrapped);
       tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(cutter.wrapped);
-      cut=new oc.BRepAlgoAPI_Cut();cut.SetArguments(args);cut.SetTools(tools);
+      cut=add?new oc.BRepAlgoAPI_Fuse():new oc.BRepAlgoAPI_Cut();cut.SetArguments(args);cut.SetTools(tools);
       cut.SetNonDestructive(true);cut.SetToFillHistory(false);cut.Build();
-      if(!cut.IsDone()||cut.HasErrors())throw Error("Native blind bore cut failed.");
+      if(!cut.IsDone()||cut.HasErrors())throw Error(add?"Native bore reduction fuse failed.":"Native blind bore cut failed.");
       raw=castAndDelete(cut.Shape());validate(raw);assertUntouchedBodies(raw,scope,true);
       // Global same-domain normalization can rewrite an entirely unrelated
       // imported solid. Identify the one changed solid by retained native
@@ -622,12 +628,12 @@ export async function createStepSession(wasm){
       parts.push(...iterTopo(raw.wrapped,"solid"));
       const untouched=old.filter(s=>hash(s)!==scope.id);
       const changed=parts.filter(s=>!untouched.some(p=>p.IsSame(s)));
-      if(changed.length!==1)throw Error("Edited blind bore body identity is ambiguous.");
+      if(changed.length!==1)throw Error("Edited bore body identity is ambiguous.");
       const T=oc.TopAbs_ShapeEnum,isSolid=raw.wrapped.ShapeType()===T.TopAbs_SOLID;
-      if(!flatDeepenRoot(raw,parts.length))throw Error("Deepening supports one solid or a flat compound of solids, not nested or connected assemblies.");
+      if(!flatBoreRoot(raw,parts.length))throw Error("Bore editing supports one solid or a flat compound of solids, not nested or connected assemblies.");
       unify=new oc.ShapeUpgrade_UnifySameDomain(changed[0],true,true,false);
       unify.SetSafeInputMode(true);unify.Build();clean=unify.Shape();
-      if(clean.IsNull()||clean.ShapeType()!==T.TopAbs_SOLID)throw Error("Deepened solid normalization failed.");
+      if(clean.IsNull()||clean.ShapeType()!==T.TopAbs_SOLID)throw Error("Edited bore solid normalization failed.");
       if(isSolid){const result=clean;clean=null;return castAndDelete(result);}
       builder=new oc.TopoDS_Builder();compound=new oc.TopoDS_Compound();builder.MakeCompound(compound);
       for(const part of parts)builder.Add(compound,part===changed[0]?clean:part);
@@ -650,8 +656,8 @@ export async function createStepSession(wasm){
     if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Bore is outside the chosen body scope.");
     if(openings.some(e=>Math.abs(e.radius-openings[0].radius)>1e-6))
       throw Error("Batch bore openings must have the same original diameter.");
-    if(d.mode==="deepen"&&(!flatDeepenRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1))
-      throw Error("Deepening supports one solid or a flat compound with unambiguous solid identities, not nested or connected assemblies.");
+    if(["deepen","reduce"].includes(d.mode)&&(!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1))
+      throw Error("Bore editing supports one solid or a flat compound with unambiguous solid identities, not nested or connected assemblies.");
     const plans=openings.map(e=>borePlan(d,e));
     // Opposite ends of the same straight through-hole are intentionally not
     // a batch pattern. Select one end per bore, so an original shaft remains.
@@ -663,14 +669,21 @@ export async function createStepSession(wasm){
     }
     let stock=shape;
     try{
-      // Use sequential native cuts on an isolated candidate, never on the
-      // committed shape. Per-step removed volume catches cutter overlap,
-      // neighboring voids and exterior wall breaches even in late members.
+      // Use sequential native booleans on an isolated candidate, never on
+      // the committed shape. Per-step volume catches unintended overlap,
+      // interference or exterior wall breaches even in late members.
       for(const {r,R,axis,c,depth,cylindricalDepth,expected} of plans){
         const point=(h,rr,side)=>c.map((x,i)=>x+h*axis[i]+rr*side[i]);
-        let cutter,candidate,profile;
+        let cutter,candidate,profile,outer,inner;
         try{
-          if(["counterbore","ream","deepen"].includes(d.mode))cutter=makeCylinder(R,depth,c,axis);
+          if(d.mode==="reduce"){
+            // A native annulus occupies exactly the formerly empty cavity
+            // between the two analytic diameters. No bounding-box patch or
+            // tolerance inflation: fuse one body, prove added volume and rim.
+            outer=makeCylinder(r,depth,c,axis);
+            inner=makeCylinder(R,depth,c,axis);
+            cutter=outer.cut(inner);validate(cutter);
+          }else if(["counterbore","ream","deepen"].includes(d.mode))cutter=makeCylinder(R,depth,c,axis);
           else{
             const ref=Math.abs(axis[0])<.9?[1,0,0]:[0,1,0],crossed=cross(axis,ref),side=crossed.map(x=>x/norm(crossed));
             profile=makePolygon([point(0,0,side),point(0,R,side),
@@ -678,19 +691,19 @@ export async function createStepSession(wasm){
                 point(depth,r,side),point(depth,0,side)]);
             cutter=revolution(profile,c,axis,360);
           }
-          candidate=d.mode==="deepen"?nonDestructiveBoreCut(stock,cutter,scope):stock.cut(cutter);
+          candidate=["deepen","reduce"].includes(d.mode)?nonDestructiveBoreBoolean(stock,cutter,scope,d.mode==="reduce"):stock.cut(cutter);
           validate(candidate);assertUntouchedBodies(candidate,scope,true);
-          const removed=Math.abs(measureVolume(stock))-Math.abs(measureVolume(candidate));
-          if(!Number.isFinite(removed)||Math.abs(removed-expected)>Math.max(1e-6,expected*1e-5))
-            throw Error("Finish intersects another void or exterior wall, or a previously selected finish.");
+          const delta=Math.abs(measureVolume(candidate))-Math.abs(measureVolume(stock)),changed=d.mode==="reduce"?delta:-delta;
+          if(!Number.isFinite(changed)||Math.abs(changed-expected)>Math.max(1e-6,expected*1e-5))
+            throw Error(d.mode==="reduce"?"Bore fill intersects existing material, another body or prior fill.":"Finish intersects another void or exterior wall, or a previously selected finish.");
           if(stock!==shape)stock.delete();
           stock=candidate;candidate=null;
-        }finally{profile?.delete();cutter?.delete();candidate?.delete();}
+        }finally{profile?.delete();cutter?.delete();candidate?.delete();outer?.delete();inner?.delete();}
       }
       const m=read(stock);
       if(m.bodies.length!==bodies.length)throw Error("Finish changes body connectivity.");
       for(const plan of plans)verifyBorePlan(m,d,plan);
-      const result=stock;stock=shape;return {s:result,m,depth:d.mode==="ream"&&!plans.every(p=>Math.abs(p.depth-plans[0].depth)<1e-6)?undefined:plans[0].depth};
+      const result=stock;stock=shape;return {s:result,m,depth:["ream","reduce"].includes(d.mode)&&!plans.every(p=>Math.abs(p.depth-plans[0].depth)<1e-6)?undefined:plans[0].depth};
     }finally{if(stock!==shape)stock.delete();}
   }
   function recessEdit(d){
@@ -1071,8 +1084,8 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","deepen","recess"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(d.mode==="deepen"?"final blind depth.":d.mode==="recess"?"border width.":"outside diameter."));
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","recess"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(d.mode==="deepen"?"final blind depth.":d.mode==="recess"?"border width.":d.mode==="reduce"?"final bore diameter.":"outside diameter."));
         const {s,m,depth}=d.mode==="recess"?recessEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};

@@ -242,6 +242,22 @@ Mixed-depth batches return no shared `usedDepth`. Any member intersecting a
 wall, neighboring void or overlapping cut rejects the whole batch. The
 result remains eligible for a subsequent ordinary bore finish.
 
+`reduce` accepts the same revision-guarded straight bore selection as
+`ream`, with one or more distinct equal-diameter openings of one
+exclusive body. Its size is the final smaller positive diameter; the
+native inward axis and full original depth are retained. It constructs
+an exact analytic annulus between the two radii and performs a
+non-destructive native fuse, not a tessellated patch. The expected
+**added** volume is pi * originalDepth * (originalRadius² - finalRadius²).
+Both analytic rings, re-recognized bore kind/depth, body count, and
+unselected native solid identities must survive. One solid or a flat
+compound of unambiguous solids is supported; nested/connected assemblies,
+prior fills, interference with another body and unsupported stepped
+bores are refused. Mixed-depth batches report no common usedDepth.
+All members must qualify before committing one history transaction; a
+parameter-only preset records size without topology keys. The resulting
+straight bore remains usable for a subsequent ordinary finish.
+
 `deepen` accepts only recognized straight flat-bottom blind-bore openings.
 Its `size` is the **absolute final depth** measured from the original rim
 along its native inward axis, not an additional increment or a diameter.

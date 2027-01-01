@@ -181,7 +181,15 @@ stepped bores remain unsupported.
 **Enlarge bore** is a straight reaming operation: enter the final bore diameter.
 The original through-hole exit or flat blind floor depth is preserved. The
 batch may include different depths; preview reports a common depth only
-when they match. Shrinking, new drilling, threads and stepped holes are not
-supported. The exact resulting bore is recognized again and can receive a
+when they match. The exact resulting bore is recognized again and can receive a
 subsequent native counterseat.
-The operations use native analytic CAD cutters and preserve unselected solids.
+**Reduce bore** is the additive counterpart: enter a smaller, nonzero final
+diameter to fuse an exact native annulus into the original open cavity, useful
+for resizing an oversize mounting hole before printing. Both straight
+through-holes and flat-bottom blind holes keep their original depth. One
+solid or a flat compound of solids is supported; the whole batch is refused
+if a fill merges or changes another body or the resized lip/depth cannot be
+verified. This is an actual solid edit, not a slicer compensation, thread,
+or surface coating. New drilling and previously stepped holes remain
+unsupported. The operations use native analytic CAD booleans and preserve
+unselected solids.
