@@ -66,7 +66,7 @@ edge-key sets. Wire membership is not promised in contour traversal order;
 incomplete wires are marked and not offered for boundary selection. Closed
 circular edges expose exact analytic radius, center and supporting-axis direction (`axis`), not an estimated
 circle from tessellation. Unknown/singular metadata can be omitted. Face
-selection supports guarded rectangular, circular and equal-radius rounded-rectangle Recess; other finishes use complete wire edges.
+selection supports guarded rectangular, circular, equal-radius rounded-rectangle and strict convex polygonal Recess; other finishes use complete wire edges.
 The `bodies` array records each native solid's model-local key, same-shape ID
 and exact volume. Each face, edge and vertex has a `bodyKeys` array of all
 solid owners; missing ownership is empty, and shared topology has multiple
@@ -217,19 +217,19 @@ wall, neighboring void or overlapping cut rejects the whole batch. The
 result remains eligible for a subsequent ordinary bore finish.
 
 
-### Native rectangular, circular and rounded-rectangle face recess
+### Native rectangular, circular, rounded-rectangle and convex polygon face recess
 
 A hole-free rectangular planar face with four connected straight native
 edges, exclusive body ownership, and consistent analytic area exposes
-`Face.recess` (center, width, height, orthogonal unit vectors u/v). A hole-free planar disk with a complete, single analytic closed circle and matching area instead exposes `Face.circularRecess` (center, radius). A convex planar rounded rectangle with one complete outer wire comprising four straight sides and four tangent circular quarter-arcs of one radius exposes `Face.roundedRecess` (center, width, height, orthogonal unit vectors u/v, radius). Native edge connectivity, each endpoint, arc center and length, and the analytic face area must agree.
+`Face.recess` (center, width, height, orthogonal unit vectors u/v). A hole-free planar disk with a complete, single analytic closed circle and matching area instead exposes `Face.circularRecess` (center, radius). A convex planar rounded rectangle with one complete outer wire comprising four straight sides and four tangent circular quarter-arcs of one radius exposes `Face.roundedRecess` (center, width, height, orthogonal unit vectors u/v, radius). Native edge connectivity, each endpoint, arc center and length, and the analytic face area must agree. Other hole-free planar faces with a single complete strict convex perimeter of 3–16 connected native straight edges expose `Face.polygonRecess` (ordered 3D points, analytic area). Every nonadjacent vertex lies strictly inside all supporting lines; concave, self-intersecting, redundant collinear and curved outlines are not eligible.
 Use `target:"face"`, `mode:"recess"`, one face key in `edges`,
 the exact current revision, `size` as positive retained border width,
 and `depth` as positive inward distance in mm. `usedDepth` reports depth.
-The native rectangular prism, circular cylinder or analytic rounded-rectangle prism cut must preserve all other solid identities,
-solid count, exact expected removed volume and the complete rectangular, annular or rounded-rectangle
+The native rectangular prism, circular cylinder, analytic rounded-rectangle prism or convex polygon prism cut must preserve all other solid identities,
+solid count, exact expected removed volume and the complete rectangular, annular, rounded-rectangle or polygonal
 border and flat floor on the same resulting body. Curved/multiwire or split-arc faces,
 oversized borders, unequal/split corner radii, breakthrough and void intersections are refused
-atomically. For rounded rectangles the equal-width inset has radius = original radius − border, which must remain positive. This is a bounded inset pocket, not a general offset,
+atomically. For rounded rectangles the equal-width inset has radius = original radius − border, which must remain positive. Polygonal insets intersect inward-parallel support lines at the requested exact distance; all original corners must survive and every nonadjacent inset vertex must remain strictly inside the shifted lines. A collapsing or topology-changing offset is refused, not clamped. This is a bounded inset pocket, not a general offset,
 shell or arbitrary planar-face operation.
 
 ### Mixed topology clearance

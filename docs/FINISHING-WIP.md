@@ -886,3 +886,48 @@ Reused existing exact dependencies through a junction; browser harness from
 already cached Playwright 1.64.1, no network/package scripts. Next: reusable
 parameter presets with fresh explicit selection or selected section thickness
 analysis, not another oblique-plane witness.
+
+
+## 2027-01-01 04:01 UTC — strict convex polygon face recess
+
+Exact source parent 99afed6dec4b959c190eaa8ce2b0b992d3c34c07. Added
+a genuinely new native finishing family for clipped-corner enclosures and
+strict straight-sided planar convex faces (3–16 edges). Existing rectangular,
+circular and equal-radius rounded-rectangle recesses remain unchanged.
+No tessellation-derived outline or approximate inset: recover a complete
+connected oriented native outline; reject curved, concave, crossing,
+redundant collinear or multiple-wire faces. Verify area against native face
+area; derive inward parallel support lines and exact adjacent intersections.
+Retain every corner, reject collapse/side disappearance. Cut true polygon
+prism against committed native solid; require unchanged other bodies,
+unchanged solid count, expected removed volume and matching analytic rim
+and flat bottom on that same body. Commit remains atomic and revision scoped.
+
+Native 63 focused checks PASS: pentagonal clipped enclosure (initial face
+550 mm², inset area 377.0294372515 mm², 2 mm depth, removed
+754.0588745030 mm³), exact independent inset coordinates, retained 5-edge
+outer/inner rim and floor, other body preserved, preview nonmutating,
+commit/undo/redo/STEP reimport. Actual rotated/opposite faces; hidden
+void/breakthrough, wrong target/body, stale selection, invalid depth,
+collapsed border, narrow side disappearance, concave and holed controls
+refused. Independent right triangle 96 mm² at a 1 mm inset gives 54 mm²
+floor, exactly 108 mm³ cut. Retained 601 counted checks across rectangle,
+circle, rounded pocket, history, oblique section, ream, body scope and
+inspection; independent concurrent DOM-free sessions also pass. No
+kernel change or shape-based guess.
+
+Actual offline headless Chrome exercised face-list selection (two eligible
+polygon faces, previous rectangle still eligible), 8 mm breakthrough and
+11 mm collapsed-border refusal, preview 2 mm × 2 mm with exact displayed
+-754.0589 mm³, cancel, apply, native STEP download, atomic undo/redo,
+reimport and edge mode. No external requests or page errors. Actual preview
+capture inspected: visible inset pentagonal pocket and separate untouched
+body, correct retained border and floor; software rendering only, no
+owner foreground, human test or GPU performance claim. Two deterministic
+standalone builds: 10,929,441 bytes, SHA256
+c7d999491304075a7d4455c6d169d38d4baaab7d8044d4a6bf7ec164f21d9928.
+Capture SHA256 c00cb3fe0a13f203aa9b91e23c3d1259730f83227c5193d284a637f3920860e5.
+Shared pinned read-only dependencies reused; no additional package install.
+Next meaningful lane: section thickness or reusable guarded preset workflow,
+not another polygon recess reproduction. General concave offset, topology
+changing border and mixed curved polygons remain explicitly unsupported.

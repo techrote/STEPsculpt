@@ -87,6 +87,65 @@ export async function createStepSession(wasm){
   function sameRectangle(a,b){
     return !!a&&!!b&&corners(a).every(x=>corners(b).some(y=>norm(sub(x,y))<1e-6));
   }
+  // Strict convex, complete single-wires of native straight edges. All other
+  // vertices must lie strictly inside every support line, ruling out crossing,
+  // concave and redundant collinear vertices without mesh approximations.
+  function convexPolygon(w,byKey,normal){
+    if(!w?.complete||w.edges.length<3||w.edges.length>16||!normal||Math.abs(norm(normal)-1)>1e-7)return null;
+    const edges=w.edges.map(k=>byKey.get(k));
+    if(edges.some(e=>e?.kind!=="LINE"||e.closed||e.tips?.length!==2||!(e.length>1e-6)))return null;
+    const first=edges[0].tips[0],points=[first.point],seen=new Set([first.id]);
+    let end=edges[0].tips[1],remaining=edges.slice(1);
+    while(remaining.length){
+      if(seen.has(end.id))return null;
+      points.push(end.point);seen.add(end.id);
+      const choices=remaining.filter(e=>e.tips.some(t=>t.id===end.id));
+      if(choices.length!==1)return null;
+      const edge=choices[0];remaining=remaining.filter(e=>e!==edge);
+      end=edge.tips.find(t=>t.id!==end.id);
+    }
+    if(end.id!==first.id)return null;
+    const origin=points[0],a=sub(points[1],origin),length=norm(a);
+    if(!Number.isFinite(length)||length<=1e-6)return null;
+    const u=a.map(x=>x/length),v=cross(normal,u);
+    if(Math.abs(dot(u,normal))>1e-7||Math.abs(norm(v)-1)>1e-7)return null;
+    const xy=points.map(p=>{const q=sub(p,origin);return [dot(q,u),dot(q,v)];});
+    if(points.some(p=>Math.abs(dot(sub(p,origin),normal))>1e-6)||xy.some(p=>p.some(x=>!Number.isFinite(x))))return null;
+    const area=polygonArea(xy);
+    if(!Number.isFinite(area)||Math.abs(area)<=1e-6)return null;
+    if(area<0){xy.reverse();points.reverse();}
+    const sides=polygonSides(xy);
+    if(!sides||sides.some((side,i)=>xy.some((p,j)=>j!==i&&j!==(i+1)%xy.length&&
+      dot(side.n,p)-side.c<=1e-6)))return null;
+    return {points,origin,u,v,xy,area:Math.abs(area)};
+  }
+  function polygonArea(xy){
+    return xy.reduce((sum,p,i)=>{const q=xy[(i+1)%xy.length];return sum+p[0]*q[1]-p[1]*q[0];},0)/2;
+  }
+  function polygonSides(xy){
+    const sides=xy.map((p,i)=>{
+      const d=sub(xy[(i+1)%xy.length],p),l=norm(d);
+      if(!(l>1e-6)||!Number.isFinite(l))return null;
+      const n=[-d[1]/l,d[0]/l];return {n,c:dot(n,p)};
+    });return sides.some(x=>!x)?null:sides;
+  }
+  function insetPolygon(p,margin){
+    const sides=polygonSides(p.xy);
+    if(!sides)return null;
+    const xy=sides.map((b,i)=>{
+      const a=sides[(i+sides.length-1)%sides.length],det=a.n[0]*b.n[1]-a.n[1]*b.n[0];
+      if(!(det>1e-9))return null;
+      const ac=a.c+margin,bc=b.c+margin;
+      return [(ac*b.n[1]-a.n[1]*bc)/det,(a.n[0]*bc-ac*b.n[0])/det];
+    });
+    if(xy.some(x=>!x||x.some(y=>!Number.isFinite(y)))||polygonArea(xy)<=1e-6||
+      !polygonSides(xy)||sides.some((side,i)=>xy.some((q,j)=>j!==i&&j!==(i+1)%xy.length&&
+      dot(side.n,q)-side.c-margin<=1e-6)))return null;
+    return {...p,xy,area:polygonArea(xy),
+      points:xy.map(([x,y])=>p.origin.map((a,i)=>a+x*p.u[i]+y*p.v[i]))};
+  }
+  const samePolygon=(a,b)=>!!a&&!!b&&a.points.length===b.points.length&&
+    a.points.every(p=>b.points.some(q=>norm(sub(p,q))<1e-6));
   // A single complete native circular edge is the only supported round rim.
   // Split arcs, ellipses, holes and cylindrical faces are intentionally excluded.
   function circleRim(w,byKey){
@@ -306,6 +365,10 @@ export async function createStepSession(wasm){
         Math.abs(f.area-Math.PI*c.radius*c.radius)<=Math.max(1e-6,f.area*1e-6))f.circularRecess=c;
       if(f.kind==="PLANE"&&f.normal&&f.bodyKeys.length===1&&f.wires?.length===1&&f.wires[0].outer&&rr&&
         Math.abs(f.area-rrArea(rr))<=Math.max(1e-6,f.area*1e-6))f.roundedRecess=rr;
+      if(f.kind==="PLANE"&&f.normal&&f.bodyKeys.length===1&&f.wires?.length===1&&f.wires[0].outer&&!r&&!c&&!rr){
+        const p=convexPolygon(f.wires[0],byKey,f.normal);
+        if(p&&Math.abs(f.area-p.area)<=Math.max(1e-6,f.area*1e-6))f.polygonRecess={points:p.points,area:p.area};
+      }
     }
     // The flat annular shoulder inside a stepped hole is not an exterior
     // opening. At its circular outer boundary the next cylindrical/conical
@@ -411,7 +474,7 @@ export async function createStepSession(wasm){
   }
   function select(s,m){
     shape=s;committedVolume=m.volume;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));faceInfoByKey=new Map(m.faces.map(f=>[f.key,f]));
-    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));boreInfo=new Map(m.edges.filter(e=>e.bore).map(e=>[e.key,e]));recessInfo=new Map(m.faces.filter(f=>f.recess||f.circularRecess||f.roundedRecess).map(f=>[f.key,f]));bodies=m.bodies;return{model:m};
+    edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));boreInfo=new Map(m.edges.filter(e=>e.bore).map(e=>[e.key,e]));recessInfo=new Map(m.faces.filter(f=>f.recess||f.circularRecess||f.roundedRecess||f.polygonRecess).map(f=>[f.key,f]));bodies=m.bodies;return{model:m};
   }
   function vertexEdit(keys,d){
     const corners=keys.map(k=>verts.get(k)).filter(Boolean);
@@ -578,15 +641,39 @@ export async function createStepSession(wasm){
     }finally{if(stock!==shape)stock.delete();}
   }
   function recessEdit(d){
-    if(d.target!=="face"||d.edges.length!==1)throw Error("Select one rectangular, circular or equal-radius rounded-rectangle planar face.");
+    if(d.target!=="face"||d.edges.length!==1)throw Error("Select one rectangular, circular, equal-radius rounded-rectangle or strict convex polygonal planar face.");
     if(d.revision!==revision)throw Error("Recess selection must match the committed solid revision.");
     const f=recessInfo.get(d.edges[0]);
-    if(!f)throw Error("Choose a hole-free rectangular, circular or equal-radius rounded-rectangle planar face, not a curved, open or irregular face.");
-    const scope=bodies.find(b=>b.key===f.bodyKeys[0]),r=f.recess,c=f.circularRecess,rr=f.roundedRecess,margin=d.size,depth=d.depth;
+    if(!f)throw Error("Choose a hole-free rectangular, circular, equal-radius rounded-rectangle or strict convex polygonal planar face, not a curved, open, concave or irregular face.");
+    const scope=bodies.find(b=>b.key===f.bodyKeys[0]),r=f.recess,c=f.circularRecess,rr=f.roundedRecess,pg=f.polygonRecess,margin=d.size,depth=d.depth;
     if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Face is outside the chosen body scope.");
-    if(!Number.isFinite(margin)||margin<=1e-6||margin>=(c?c.radius:rr?rr.radius:Math.min(r.width,r.height)/2)-1e-6)
+    if(!Number.isFinite(margin)||margin<=1e-6||(!pg&&margin>=(c?c.radius:rr?rr.radius:Math.min(r.width,r.height)/2)-1e-6))
       throw Error(rr?"Border must be positive and smaller than the original rounded corner radius.":"Border must be positive and leave a nonzero pocket.");
     if(!Number.isFinite(depth)||depth<=1e-6)throw Error("Recess depth must be positive.");
+    if(pg){
+      // Reconstruct the exact selected wire from the current revision metadata.
+      const byKey=new Map([...edgeInfo.values()].map(e=>[e.key,e]));
+      const original=convexPolygon(f.wires[0],byKey,f.normal);
+      const inset=original&&insetPolygon(original,margin);
+      if(!inset)throw Error("Border collapses or changes polygon corners; choose a smaller border.");
+      const bottom={points:inset.points.map(p=>p.map((x,i)=>x-depth*f.normal[i]))};
+      let profile,dir,cutter,candidate;
+      try{
+        profile=makePolygon(inset.points);dir=new Vector(f.normal.map(x=>-depth*x));
+        cutter=basicFaceExtrusion(profile,dir);validate(cutter);
+        candidate=shape.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope);
+        const m=read(candidate),expected=inset.area*depth;
+        if(m.bodies.length!==bodies.length||Math.abs(Math.abs(measureVolume(shape))-m.volume-expected)>Math.max(1e-6,expected*1e-5))
+          throw Error("Recess intersects a void or outside wall, or changes body connectivity.");
+        const nextKeys=new Map(m.edges.map(e=>[e.key,e])),sameNormal=g=>g.normal&&dot(g.normal,f.normal)>.999999;
+        const rim=m.faces.find(g=>sameNormal(g)&&g.bodyKeys.length===1&&g.wires?.length===2&&
+          g.wires.some(w=>w.outer&&samePolygon(convexPolygon(w,nextKeys,g.normal),original))&&
+          g.wires.some(w=>!w.outer&&samePolygon(convexPolygon(w,nextKeys,g.normal),inset)));
+        if(!rim||!m.faces.some(g=>sameNormal(g)&&g.bodyKeys.length===1&&g.bodyKeys[0]===rim.bodyKeys[0]&&samePolygon(g.polygonRecess,bottom)))
+          throw Error("A complete retained polygon border and flat pocket floor could not be verified; avoid breakthrough.");
+        const result=candidate;candidate=null;return {s:result,m,depth};
+      }finally{profile?.delete();dir?.delete();cutter?.delete();candidate?.delete();}
+    }
     if(c){
       const inset={center:c.center,radius:c.radius-margin},axis=f.normal.map(x=>-x),
         bottom={...inset,center:c.center.map((x,i)=>x+depth*axis[i])};
