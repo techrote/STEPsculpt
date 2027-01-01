@@ -287,6 +287,11 @@ function ui(){
   for(const k of ["open","demo","sample"])$(k).disabled=b;
   for(const k of ["save","frame","all","edge-list","stl","detail","body-filter","view-direction"])$(k).disabled=b||!m;
   $("export-body").disabled=b||!m||state.bodyKey===null||!!state.preview||!!state.section;
+  const overlapUnavailable=b||!m||m.bodies.length<2||!!state.preview||!!state.section;
+  for(const k of ["overlap-a","overlap-b"])$(k).disabled=overlapUnavailable;
+  const oa=$("overlap-a").value,ob=$("overlap-b").value;
+  $("overlap-run").disabled=overlapUnavailable||!oa||!ob||oa===ob;
+  $("overlap-facts").hidden=!!state.preview||!!state.section;
   $("body-isolate").disabled=b||!m||m.bodies.length<2||state.bodyKey===null||!!state.preview||!!state.section;
   $("body-isolate").setAttribute("aria-pressed",!!state.isolate);
   $("body-isolate").textContent=state.isolate?"Show all bodies":"Isolate scoped body";
@@ -367,6 +372,15 @@ function updateBodySelector(){
   $("body-filter").replaceChildren(new Option("All bodies",""),...(m?.bodies??[]).map(b=>
     new Option("Body "+b.key+" · "+b.volume.toLocaleString(undefined,{maximumFractionDigits:2})+" mm³",b.key)));
   $("body-filter").value=state.bodyKey??"";
+  // Current revision only. Never carry pair selections across remesh/edit/open.
+  for(const id of ["overlap-a","overlap-b"]){
+    const previous=$(id).dataset.revision;
+    if(previous!==String(m?.revision??"")){
+      $(id).replaceChildren(new Option("Choose body",""),...(m?.bodies??[]).map(b=>new Option("Body "+b.key+" ("+b.volume.toFixed(3)+" mm3)",b.key)));
+      $(id).dataset.revision=String(m?.revision??"");
+      $("overlap-facts").textContent="";
+    }
+  }
   bodyFacts();
 }
 function bodyFacts(){
@@ -822,6 +836,18 @@ $("stl").onclick=()=>{
   }
   download(new Blob([result],{type:"model/stl"}),state.name.replace(/\.(step|stp)$/i,"")+"-mesh.stl");say("Exported a tessellated copy. STEP solid unchanged.");
 };
+for(const id of ["overlap-a","overlap-b"])$(id).onchange=()=>{$("overlap-facts").textContent="";ui();};
+$("overlap-run").onclick=()=>act("Checking native material overlap.",async()=>{
+  $("overlap-facts").textContent="";
+  const keys=["overlap-a","overlap-b"].map(k=>Number($(k).value)),revision=state.model.revision;
+  const r=await send("bodyOverlap",{revision,keys});
+  if(r.revision!==revision||state.model.revision!==revision||r.keys.some((k,i)=>k!==keys[i]))throw Error("Body overlap result is stale.");
+  const volume=r.volume.toLocaleString(undefined,{maximumFractionDigits:9});
+  $("overlap-facts").textContent="Bodies "+keys.join(" / ")+": "+(r.status==="positive"?
+    volume+" mm3 shared material in "+r.components+" solid region(s).":
+    "No positive common volume; touching or separated. This is not a clearance check.");
+  say("Native overlap check complete. CAD geometry unchanged.");
+});
 $("export-body").onclick=()=>act("Writing scoped STEP.",async()=>{
   const key=state.bodyKey,revision=state.model.revision;
   const {file,bodyKey}=await send("exportBody",{revision,bodyKey:key});

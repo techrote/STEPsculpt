@@ -185,6 +185,19 @@ Stale revisions, invalid/nonfinite offsets, excessive complexity and
 unresolved native intersections are refused. No edits, history event,
 selection keys, cap, thickness calculation or clipping geometry in STEP export.
 
+### Native pairwise body interference
+`execute("bodyOverlap", {revision, keys:[bodyA,bodyB]})` measures actual native
+positive-volume material shared by two different committed solids. Returns
+`{revision,keys,volume,components,status}` in mm3; components counts validated
+native intersection solids. `status` is `"positive"` or `"no-positive-volume"`.
+The latter can include surface contact or a gap, and does not establish
+positive clearance or collision depth. A small nonzero solid at or below
+1e-9 mm3, unresolved identity, invalid topology, stale or repeated keys, over
+4096 model faces, or over 128 common solids is refused. The operation uses
+non-destructive OCCT solid/solid Common, not bounding box intersection or
+render triangles; it retains document/history unchanged. It checks only the
+chosen pair, never a blanket assembly fit or manufacturing clearance warranty.
+
 ### Native material interval (directional thickness) probe
 
 `execute("thickness", {revision, origin:[x,y,z], direction:[nx,ny,nz]})`

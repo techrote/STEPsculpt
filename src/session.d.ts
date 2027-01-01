@@ -75,6 +75,8 @@ export interface StepSession {
   execute(command:"section",data:{revision:number;offset:number}&({axis:"x"|"y"|"z";faceKey?:never;normal?:never}|{axis:"face";faceKey:number;normal?:never}|{axis:"custom";normal:[number,number,number];faceKey?:never})):Promise<{revision:number;axis:"x"|"y"|"z"|"face"|"custom";offset:number;normal:[number,number,number];coordinate:number;faceKey?:number;edges:{kind:string;length:number}[];length:number;segments:Float32Array;region:{status:"measured";total:number;parts:{bodyKey:number;area:number;faces:number}[]}|{status:"unavailable";reason:string}}>;
   /** Read-only native material intervals on an oriented line; signed distances from origin, independent per body. Boundary-coincident probes are refused. */
   execute(command:"thickness",data:{revision:number;origin:[number,number,number];direction:[number,number,number]}):Promise<{revision:number;origin:[number,number,number];direction:[number,number,number];total:number;parts:{bodyKey:number;total:number;intervals:{start:number;end:number;length:number}[]}[]}>;
+  /** Pairwise native solid common, nonmutating. Zero positive volume does not establish clearance or distinguish tangency. */
+  execute(command:"bodyOverlap",data:{revision:number;keys:readonly [number,number]}):Promise<{revision:number;keys:[number,number];volume:number;components:number;status:"positive"|"no-positive-volume"}>;
   execute(command:"export"):Promise<{file:Blob}>;
   /** Read-only STEP of exactly one current native solid, retaining model placement. */
   execute(command:"exportBody",data:{revision:number;bodyKey:number}):Promise<{file:Blob;revision:number;bodyKey:number;volume:number}>;

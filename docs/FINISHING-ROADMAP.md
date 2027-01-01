@@ -16,7 +16,7 @@ must produce a validated CAD solid and a usable STEP round trip.
   is implemented. Native read-only directional material interval probe along a line is implemented;
   not a minimum-wall-thickness map. Native-owned body viewport isolation, exact
   scoped picking and display fit are implemented; full STEP/STL exports remain
-  complete, and topology-changing edit/section boundaries are explicit. Still
+  complete, and topology-changing edit/section boundaries are explicit. Native pairwise body interference measure now reports positive shared material volume and intersection solid count, separately from clearance. Still
   open: broader large assembly navigation and minimum wall-thickness search.
 - **B — Native finishing.** Expand chain/corner coverage, robust rolling-ball
   blends, asymmetric/angled bevels and compound chamfillets/flatillets.

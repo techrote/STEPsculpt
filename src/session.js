@@ -852,6 +852,46 @@ export async function createStepSession(wasm){
       return {revision,distance,points,solutions};
     }finally{tool?.delete();found.forEach(e=>e?.delete());}
   }
+  // Pairwise material intersection of two committed native solids. A zero
+  // common volume does NOT prove positive clearance (faces can touch).
+  function bodyOverlap(d){
+    if(d.revision!==revision)throw Error("Body overlap selection is stale; use the current committed model.");
+    if(!Array.isArray(d.keys)||d.keys.length!==2||d.keys.some(k=>!Number.isInteger(k))||d.keys[0]===d.keys[1])
+      throw Error("Select two distinct native bodies.");
+    const owners=d.keys.map(k=>bodies.find(b=>b.key===k));
+    if(owners.some(b=>!b||!Number.isFinite(b.volume)||b.volume<=0||bodies.filter(x=>x.id===b.id).length!==1))
+      throw Error("Unknown or ambiguous native body selection.");
+    if(faceInfoByKey.size>4096)throw Error("Body overlap is limited to 4096 model faces.");
+    const solids=[...iterTopo(shape.wrapped,"solid")];
+    let args,tools,common,result,check;
+    try{
+      const matches=owners.map(b=>solids.filter(s=>hash(s)===b.id));
+      if(matches.some(m=>m.length!==1))throw Error("Native body identity could not be resolved.");
+      args=new oc.NCollection_List_TopoDS_Shape();args.Append(matches[0][0]);
+      tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(matches[1][0]);
+      common=new oc.BRepAlgoAPI_Common();common.SetArguments(args);common.SetTools(tools);
+      common.SetNonDestructive(true);common.SetToFillHistory(false);common.Build();
+      if(!common.IsDone()||common.HasErrors())throw Error("Native body intersection failed.");
+      result=common.Shape();let volume=0,components=0;
+      if(!result.IsNull()){
+        check=new oc.BRepCheck_Analyzer(result,true,false,false);
+        if(!check.IsValid())throw Error("Invalid native intersection topology.");
+        for(const item of iterTopo(result,"solid")){
+          const part=castAndDelete(item);
+          try{
+            if(++components>128)throw Error("Native intersection has too many solid components.");
+            const v=Math.abs(measureVolume(part));
+            if(!Number.isFinite(v)||v<=1e-9)throw Error("Native intersection volume is below supported resolution.");
+            volume+=v;
+          }finally{part.delete();}
+        }
+      }
+      const upper=Math.min(...owners.map(b=>b.volume));
+      if(!Number.isFinite(volume)||volume>upper+Math.max(1e-7,upper*1e-8))
+        throw Error("Native intersection volume exceeds an input solid.");
+      return {revision,keys:d.keys.slice(),volume,components,status:components?"positive":"no-positive-volume"};
+    }finally{check?.delete();result?.delete();common?.delete();tools?.delete();args?.delete();solids.forEach(s=>s.delete());}
+  }
   // Independent planar B-rep common, not polygon area from section samples.
   // Measure each native solid separately; intersecting bodies can double-count
   // by design. Do not label that sum as an assembly union or material thickness.
@@ -1086,6 +1126,7 @@ export async function createStepSession(wasm){
     if(!shape)throw Error("Open a STEP solid first.");
     if(op==="history")return {revision,history:history()};
     if(op==="measure")return clearance(d);
+    if(op==="bodyOverlap")return bodyOverlap(d);
     if(op==="section")return section(d);
     if(op==="thickness")return thickness(d);
     if(op==="remesh"){
@@ -1185,6 +1226,7 @@ export async function createStepSession(wasm){
         ...(data.refs===undefined?{}:{refs:Array.isArray(data.refs)?data.refs.map(r=>r&&{target:r.target,key:r.key}):null})};
       if(op==="thickness")data={revision:data.revision,origin:Array.isArray(data.origin)?[...data.origin]:null,direction:Array.isArray(data.direction)?[...data.direction]:null};
       if(op==="exportBody")data={revision:data.revision,bodyKey:data.bodyKey};
+      if(op==="bodyOverlap")data={revision:data.revision,keys:Array.isArray(data.keys)?[...data.keys]:null};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{
         const result=await run(op,data);
