@@ -223,6 +223,22 @@ Mixed-depth batches return no shared `usedDepth`. Any member intersecting a
 wall, neighboring void or overlapping cut rejects the whole batch. The
 result remains eligible for a subsequent ordinary bore finish.
 
+`deepen` accepts only recognized straight flat-bottom blind-bore openings.
+Its `size` is the **absolute final depth** measured from the original rim
+along its native inward axis, not an additional increment or a diameter.
+All selected openings must be same-diameter on one exclusive body and
+strictly shallower than the requested depth; their initial depths can
+differ. The candidate keeps the original diameter and analytic rim, and
+must re-recognize each bore with a flat blind floor at the new depth.
+Expected new removal is pi * originalRadius^2 * (finalDepth - originalDepth).
+Breakthrough, neighboring voids, overlapping cuts, non-blind openings,
+and body-connectivity changes reject the whole operation. Successful
+preview/edit returns the shared final value as both size and usedDepth.
+One solid or a flat compound with unambiguous native solid identities is
+supported; nested or connected assemblies are refused. Normalization is
+limited to the modified solid, preserving all unselected native identities.
+A parameter-only preset may record this final depth but never old rims.
+
 
 ### Native rectangular, circular, rounded-rectangle and convex polygon face recess
 

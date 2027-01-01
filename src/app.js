@@ -10,8 +10,8 @@ import {boundaryKeys,selectionFacts,inBody,clearanceDisplay,matchingBoreKeys} fr
 import {capturePreset,parsePreset,serializePreset,addPreset,maxPresetBytes} from "./presets.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
-const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","recess"];
-const boreMode=m=>["countersink","counterbore","counterseat","ream"].includes(m);
+const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","deepen","recess"];
+const boreMode=m=>["countersink","counterbore","counterseat","ream","deepen"].includes(m);
 const state={model:null,chosen:new Set(),target:"edge",bodyKey:null,mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
 const presetBank=new Map();
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
@@ -245,11 +245,11 @@ function historyFacts(){
   if(!h){summary.textContent="";return;}
   if(!receipt){summary.textContent=h.firstStep?"Earliest retained native checkpoint; earlier edits were retired.":"Original loaded native solid.";return;}
   const n=x=>x.toLocaleString(undefined,{maximumFractionDigits:4});
-  const sizeLabel=boreMode(receipt.mode)?"Diameter":receipt.mode==="recess"?"Border":"Size";
+  const sizeLabel=receipt.mode==="deepen"?"Final blind depth":boreMode(receipt.mode)?"Diameter":receipt.mode==="recess"?"Border":"Size";
   summary.textContent=[receipt.mode+" · "+receipt.count+" "+receipt.target+(receipt.count===1?"":"s"),
     sizeLabel+": "+n(receipt.requestedSize)+" mm"+(receipt.usedSize!==receipt.requestedSize?" → "+n(receipt.usedSize)+" mm used":""),
     receipt.usedRadius!==undefined?"Radius "+n(receipt.requestedRadius)+" mm"+(receipt.usedRadius!==receipt.requestedRadius?" → "+n(receipt.usedRadius)+" mm used":""):"",
-    receipt.usedDepth!==undefined?(receipt.mode==="counterseat"?"Total depth ":"Depth ")+n(receipt.usedDepth)+" mm"+(receipt.mode==="counterseat"?" (straight recess "+n(receipt.requestedDepth)+" mm)":""):"",
+    receipt.usedDepth!==undefined&&receipt.mode!=="deepen"?(receipt.mode==="counterseat"?"Total depth ":"Depth ")+n(receipt.usedDepth)+" mm"+(receipt.mode==="counterseat"?" (straight recess "+n(receipt.requestedDepth)+" mm)":""):"",
     receipt.angle!==undefined?"Angle "+n(receipt.angle)+"°"+(receipt.side!==undefined?" / face "+(receipt.side?"B":"A"):""):"",
     receipt.bodyKey!==undefined?"Historical body "+receipt.bodyKey:"",
     "Volume "+n(receipt.beforeVolume)+" → "+n(receipt.afterVolume)+" mm³"].filter(Boolean).join(" · ");
@@ -286,7 +286,7 @@ function ui(){
   if(boreMode(state.mode)){
     const picked=m?.edges.filter(e=>state.chosen.has(e.key))??[],first=picked[0];
     const eligible=state.target==="edge"&&n>=1&&n<=16&&picked.length===n&&first?.bore&&
-      picked.every(e=>e.bore&&e.bodyKeys.length===1&&e.bodyKeys[0]===first.bodyKeys[0]&&Math.abs(e.radius-first.radius)<=1e-6);
+      picked.every(e=>e.bore&&(state.mode!=="deepen"||e.bore.kind==="blind")&&e.bodyKeys.length===1&&e.bodyKeys[0]===first.bodyKeys[0]&&Math.abs(e.radius-first.radius)<=1e-6);
     for(const k of ["preview","apply"])$(k).disabled=b||!eligible;
   }
   $("face-tools").hidden=!face;
@@ -530,19 +530,19 @@ $("matching-bores").onclick=()=>{
 $("clear").onclick=()=>{clearChainDiagnostics();state.chosen.clear();refresh();};
 $("extend").onclick=()=>{const results=[...state.chosen].map(chain);for(const r of results)for(const edge of r.keys)state.chosen.add(edge);describeChains(results);refresh();say("Selection extended to "+state.chosen.size+" CAD "+(state.target==="vertex"?"vertices.":"edges."));};
 for(const m of modes)$(m).onclick=()=>{
-  state.mode=m;$("size-label").textContent=m==="recess"?"Retained border (mm)":m==="ream"?"Final bore diameter (mm)":boreMode(m)?"Outside diameter (mm)":m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
+  state.mode=m;$("size-label").textContent=m==="recess"?"Retained border (mm)":m==="ream"?"Final bore diameter (mm)":m==="deepen"?"Final blind depth (mm)":boreMode(m)?"Outside diameter (mm)":m==="fillet"?"Fillet radius (mm)":state.target==="vertex"&&(m==="chamfer"||m==="flatillet")?"Corner setback (mm)":"Chamfer distance (mm)";
   $("radius").hidden=$("radius-label").hidden=!["chamfillet","flatillet"].includes(m);
   $("bore-depth").hidden=$("bore-depth-label").hidden=!["counterbore","counterseat","recess"].includes(m);
   $("bore-depth-label").textContent=m==="counterseat"?"Straight recess (mm)":"Depth (mm)";
   $("bore-angle").hidden=$("bore-angle-label").hidden=!["countersink","counterseat"].includes(m);
   $("operation-options").hidden=boreMode(m)||m==="recess";
-  $("mode-help").textContent=m==="recess"?"Cut an inset pocket into one hole-free rectangular, circular, equal-radius rounded-rectangle or strict convex polygonal planar face. Rounded border must be smaller than the corner radius; polygon borders must retain every corner. Retains an equal border and a flat floor; refuses breakthrough or hidden voids.":boreMode(m)?(m==="ream"?"Enlarge matching straight through or flat-bottom blind bores to a larger diameter at their original full depth. Select one rim per bore; preserves the original termination and rejects wall or void breaches.":m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select up to 16 matching bore openings on one body (one opening per bore).":"Select up to 16 marked straight bore openings of equal diameter on one body (one opening per bore). Each end determines its inward direction. All or none; preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
+  $("mode-help").textContent=m==="recess"?"Cut an inset pocket into one hole-free rectangular, circular, equal-radius rounded-rectangle or strict convex polygonal planar face. Rounded border must be smaller than the corner radius; polygon borders must retain every corner. Retains an equal border and a flat floor; refuses breakthrough or hidden voids.":boreMode(m)?(m==="deepen"?"Deepen one or more matching straight flat-bottom blind bores to an absolute final depth, retaining their diameters. Through-holes, breakthrough and void intersections are refused. Select the opening rim, not the floor.":m==="ream"?"Enlarge matching straight through or flat-bottom blind bores to a larger diameter at their original full depth. Select one rim per bore; preserves the original termination and rejects wall or void breaches.":m==="counterseat"?"A straight cylindrical recess followed by a conical seat, in one edit. Preview reports total depth. Select up to 16 matching bore openings on one body (one opening per bore).":"Select up to 16 marked straight bore openings of equal diameter on one body (one opening per bore). Each end determines its inward direction. All or none; preview before committing."):state.target!=="vertex"?"":({chamfer:"Cuts a flat face across a three-edge corner.",flatillet:"Cuts a flat corner face, then rounds its rim.",fillet:"Rounds the incident CAD edges together at the chosen corner.",chamfillet:"Bevels the incident edges and rounds their new shoulders."})[m];
   for(const k of modes)$(k).setAttribute("aria-pressed",String(k===m));refresh();
 };
 for(const t of ["edge","vertex","face"])$("select-"+t).onclick=()=>{
   if(state.busy)return;state.target=t;state.chosen.clear();clearChainDiagnostics();
   geometry(hover,new Float32Array());hover.userData.key=null;
-  for(const m of ["chamfer","fillet","chamfillet"])$(m).hidden=t==="face";$("recess").hidden=t!=="face";$("flatillet").hidden=t!=="vertex";for(const m of ["countersink","counterbore","counterseat","ream"])$(m).hidden=t!=="edge";
+  for(const m of ["chamfer","fillet","chamfillet"])$(m).hidden=t==="face";$("recess").hidden=t!=="face";$("flatillet").hidden=t!=="vertex";for(const m of ["countersink","counterbore","counterseat","ream","deepen"])$(m).hidden=t!=="edge";
   for(const k of ["edge","vertex","face"])$("select-"+k).setAttribute("aria-pressed",String(k===t));
   relist();$(t==="face"?"recess":(state.mode==="recess"||state.mode==="flatillet"&&t!=="vertex"||boreMode(state.mode)&&t!=="edge")?"chamfer":state.mode).click();
 };

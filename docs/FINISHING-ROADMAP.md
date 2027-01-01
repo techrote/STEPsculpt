@@ -23,7 +23,9 @@ must produce a validated CAD solid and a usable STEP round trip.
   selection, countersink/counterbore (native straight through and
   flat-bottom blind bores, actual offline UI qualified), combined stepped
   finishing (cylindrical recess plus conical seat), full-depth straight bore
-  enlargement preserving through/blind termination (implemented), atomic matching bolt-pattern
+  enlargement preserving through/blind termination (implemented),
+  absolute-depth blind bore deepening with unchanged diameter/flat floor
+  (implemented), atomic matching bolt-pattern
   bore finishing, face-local recess (rectangular, circular, rounded-rectangle and strict straight-edged convex polygon implemented), offset, outer seam
   shadow-lines. Native validity, exact dimensions and containment; clearly
   reject unsupported curved/multi-body cases rather than approximating.

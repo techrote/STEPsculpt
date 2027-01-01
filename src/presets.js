@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Portable finishing parameters only. No revision, body, topology keys,
 // executable expressions or replay: import and staging cannot issue CAD edits.
-const modes=new Set(["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","recess"]);
-const bores=new Set(["countersink","counterbore","counterseat","ream"]);
+const modes=new Set(["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","deepen","recess"]);
+const bores=new Set(["countersink","counterbore","counterseat","ream","deepen"]);
 const ordinary=new Set(["chamfer","fillet","chamfillet","flatillet"]);
 export const maxPresets=32,maxPresetBytes=8192;
 function fields(mode,target){
