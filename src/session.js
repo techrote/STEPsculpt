@@ -34,7 +34,7 @@ export async function createStepSession(wasm){
       ...(usesAngle?{angle:request.angle??(mode==="countersink"||mode==="counterseat"?90:45)}:{}),
       ...(usesAngle&&["chamfer","chamfillet"].includes(mode)?{side:request.side??0}:{}),
       ...(depth!==undefined?{usedDepth:depth}:{}),
-      ...(["counterbore","counterseat","recess"].includes(mode)?{requestedDepth:request.depth}:{}),clamp:!!request.clamp};
+      ...(["counterbore","counterseat","recess","drill"].includes(mode)?{requestedDepth:request.depth}:{}),clamp:!!request.clamp};
     past.push(shape);pastOps.push(receipt);
     if(past.length>20){past.shift().delete();pastOps.shift();firstStep++;}
     clear(future);futureOps.length=0;
@@ -719,6 +719,32 @@ export async function createStepSession(wasm){
       const result=stock;stock=shape;return {s:result,m,depth:["ream","reduce"].includes(d.mode)&&!plans.every(p=>Math.abs(p.depth-plans[0].depth)<1e-6)?undefined:plans[0].depth};
     }finally{if(stock!==shape)stock.delete();}
   }
+  function drillEdit(d){
+    if(d.target!=="face"||d.edges.length!==1||d.revision!==revision)
+      throw Error("Select one current native planar face for a centered blind bore.");
+    const f=recessInfo.get(d.edges[0]),r=f?.recess,c=f?.circularRecess,rr=f?.roundedRecess;
+    if(!f||(!r&&!c&&!rr)||f.bodyKeys.length!==1)
+      throw Error("Choose a hole-free rectangular, circular or equal-radius rounded-rectangle face.");
+    const scope=bodies.find(b=>b.key===f.bodyKeys[0]);
+    if(!scope||(d.bodyKey!==undefined&&d.bodyKey!==scope.key)||!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1)
+      throw Error("Drilling requires an exclusive native face in one solid or a flat compound.");
+    const center=(r??c??rr).center,radius=d.size/2,depth=d.depth,axis=f.normal.map(x=>-x);
+    const limit=c?c.radius:Math.min((r??rr).width,(r??rr).height)/2;
+    if(!Number.isFinite(radius)||radius<=1e-6||radius>=limit-1e-6||!Number.isFinite(depth)||depth<=1e-6)
+      throw Error("Bore diameter must leave a positive face border, and depth must be positive.");
+    let cutter,candidate;
+    try{
+      cutter=makeCylinder(radius,depth,center,axis);validate(cutter);
+      candidate=nonDestructiveBoreBoolean(shape,cutter,scope);validate(candidate);assertUntouchedBodies(candidate,scope,true);
+      const m=read(candidate),expected=Math.PI*radius*radius*depth;
+      if(m.bodies.length!==bodies.length||Math.abs(committedVolume-m.volume-expected)>Math.max(1e-6,expected*1e-5))
+        throw Error("Drill intersects a void, another body or exterior wall.");
+      const lip=m.edges.find(e=>e.kind==="CIRCLE"&&e.closed&&e.center&&Math.abs(e.radius-radius)<1e-6&&
+        norm(sub(e.center,center))<1e-6&&e.bore?.kind==="blind"&&Math.abs(e.bore.depth-depth)<1e-6&&dot(e.bore.axis,axis)>.999999);
+      if(!lip)throw Error("Requested native flat-bottom blind bore could not be verified; avoid breakthrough.");
+      const result=candidate;candidate=null;return {s:result,m,depth};
+    }finally{cutter?.delete();candidate?.delete();}
+  }
   function recessEdit(d){
     if(d.target!=="face"||d.edges.length!==1)throw Error("Select one rectangular, circular, equal-radius rounded-rectangle or strict convex polygonal planar face.");
     if(d.revision!==revision)throw Error("Recess selection must match the committed solid revision.");
@@ -1184,9 +1210,9 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":d.mode==="recess"?"border width.":d.mode==="reduce"?"final bore diameter.":"outside diameter."));
-        const {s,m,depth}=d.mode==="recess"?recessEdit(d):boreEdit(d);
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":d.mode==="recess"?"border width.":["reduce","drill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
+        const {s,m,depth}=d.mode==="recess"?recessEdit(d):d.mode==="drill"?drillEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }

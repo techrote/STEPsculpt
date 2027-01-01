@@ -321,3 +321,7 @@ entry. In the UI select one entity, Pin first, switch selection kind and select
 the second entity, then Measure clearance. Unpin restores two-entity same-kind
 selection; model replacement, remesh, undo/redo and body scope changes clear
 the pinned reference.
+
+### Centered blind bore
+
+`{mode:"drill",target:"face",edges:[faceKey],revision,size:diameter,depth,bodyKey?}` uses the current native centered rectangular, circular or equal-radius rounded-rectangle face and inward normal, with a native cylindrical flat-bottom blind cut. Requires positive dimensions and retained border, rejects breakthrough or void intersections, requires native analytic blind-rim recognition and retains unrelated solids. Preview and Edit return requested diameter and verified depth; a committed edit is one receipt and undo step. Arbitrary face coordinates and through-drilling are not supported.

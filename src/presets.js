@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Portable finishing parameters only. No revision, body, topology keys,
 // executable expressions or replay: import and staging cannot issue CAD edits.
-const modes=new Set(["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","reduce","deepen","shallow","recess"]);
+const modes=new Set(["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","reduce","deepen","shallow","recess","drill"]);
 const bores=new Set(["countersink","counterbore","counterseat","ream","reduce","deepen","shallow"]);
 const ordinary=new Set(["chamfer","fillet","chamfillet","flatillet"]);
 export const maxPresets=32,maxPresetBytes=8192;
 function fields(mode,target){
   if(!modes.has(mode)||!["edge","vertex","face"].includes(target)||
-     (bores.has(mode)&&target!=="edge")||(mode==="recess"&&target!=="face")||
+     (bores.has(mode)&&target!=="edge")||(["recess","drill"].includes(mode)&&target!=="face")||
      (ordinary.has(mode)&&target==="face")||(mode==="flatillet"&&target!=="vertex"))
     throw Error("Preset mode and selection type are incompatible.");
   return ["size",...(["chamfillet","flatillet"].includes(mode)?["radius"]:[]),
     ...(((mode==="chamfer"&&target==="edge")||mode==="chamfillet")?["angle","side"]:[]),
     ...(ordinary.has(mode)?["clamp"]:[]),
     ...(["countersink","counterseat"].includes(mode)?["angle"]:[]),
-    ...(["counterbore","counterseat","recess"].includes(mode)?["depth"]:[])];
+    ...(["counterbore","counterseat","recess","drill"].includes(mode)?["depth"]:[])];
 }
 function exactKeys(value,keys){
   return value!==null&&typeof value==="object"&&!Array.isArray(value)&&

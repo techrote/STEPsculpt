@@ -201,3 +201,9 @@ unsupported. The operations use native analytic CAD booleans and preserve
 unselected solids.
 
 **Shallow blind bore** uses an absolute smaller positive final depth (mm) and retains the native circular diameter and flat floor. It adds precisely the formerly empty bottom interval, not a mesh fill. Select one or more matching straight flat-bottom blind openings of one solid, preview the added volume, then Apply once. Through bores, blocked fills, nested or connected assemblies and non-reducing depths are refused atomically. The resulting native bore can be finished further.
+
+### Centered blind bore
+
+Choose Faces, select one hole-free rectangular, circular or equal-radius rounded-rectangle planar face, then Centered blind bore. Enter final diameter and inward depth in mm. The analytic face center and normal place a native cylindrical blind cut with a flat floor, useful for a centered pilot hole in a boss or enclosure. Preview, apply, undo or save dimension-only presets as usual. A newly drilled rim can be selected for subsequent counterbore, countersink or other supported bore finishing. Breakthrough, hidden voids, nonexclusive bodies, other face shapes and arbitrary placement are deliberately refused.
+
+Run `node tests/center-drill.mjs [fixture.step]` for native checks and `node tests/center-drill-browser.cjs <playwright-core dir> <fixture.step> <Chromium executable>` for offline UI qualification.
