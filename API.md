@@ -185,6 +185,9 @@ Stale revisions, invalid/nonfinite offsets, excessive complexity and
 unresolved native intersections are refused. No edits, history event,
 selection keys, cap, thickness calculation or clipping geometry in STEP export.
 
+
+`execute("exportSection", request)` accepts the same current revision and plane request as `section`. It recomputes the native OCCT section and returns a curve-only STEP `file`, `revision`, `axis`, `offset`, unit `normal`, `coordinate`, optional `faceKey`, `edgeCount` and native `length`. Model coordinates and analytic curves are retained. It rejects empty sections and sections above 1024 edges and validates the written STEP by reimport against curve kinds, lengths and model-space sample points (allowing reversed parameter orientation). This conservative verification may refuse otherwise useful reparameterized curves. It does not export a clipped solid, sampled mesh, or faces, and never edits the model or history. The regular `export` still exports the full committed solid. STEPsculpt's own open requires material solids; use a receiving CAD tool that accepts STEP curves.
+
 ### Native pairwise body interference
 `execute("bodyOverlap", {revision, keys:[bodyA,bodyB]})` measures actual native
 positive-volume material shared by two different committed solids. Returns

@@ -326,6 +326,7 @@ function ui(){
   $("section-normal-options").hidden=!customAxis;
   if(customAxis&&!customSectionNormal())$("section-run").disabled=true;
   $("section-exit").disabled=b||!sliced;$("section-flip").disabled=b||!sliced;
+  $("section-export").disabled=b||!sliced||state.section.edges.length===0||state.section.edges.length>1024;
   $("probe-run").disabled=b||!sliced;for(const id of probeInputs)$(id).disabled=b||!sliced;
   $("section-use-face").disabled=b||sliced||!selectedSectionFace();
   $("section-axis").querySelector('option[value="face"]').disabled=!sectionReference();
@@ -623,6 +624,20 @@ $("section-run").onclick=()=>act("Computing native section…",async()=>{
   const receipt=await send("section",{revision:state.model.revision,axis,offset:Number($("section-offset").value),...(axis==="face"?{faceKey:ref.key}:axis==="custom"?{normal}:{})});
   state.chosen.clear();clearChainDiagnostics();refresh();
   showSection(receipt);say("Native section ready. Inspection only; solid unchanged.");
+});
+$("section-export").onclick=()=>act("Writing native STEP contours…",async()=>{
+  const inspected=state.section,revision=state.model?.revision;
+  if(!inspected||inspected.revision!==revision||!inspected.edges.length||inspected.edges.length>1024)
+    throw Error("Inspect a current section with 1–1024 native edges first.");
+  const {axis,offset,faceKey,normal}=inspected;
+  const r=await send("exportSection",{revision,axis,offset,...(axis==="face"?{faceKey}:axis==="custom"?{normal}:{})});
+  if(state.section!==inspected||state.model.revision!==revision||r.revision!==revision||r.axis!==axis||
+    r.offset!==offset||r.faceKey!==faceKey||r.edgeCount!==inspected.edges.length||
+    !Number.isFinite(r.coordinate)||!Number.isFinite(r.length)||Math.abs(r.coordinate-inspected.coordinate)>1e-6||Math.abs(r.length-inspected.length)>1e-6+1e-9*inspected.length||
+    !Array.isArray(r.normal)||r.normal.length!==3||r.normal.some((v,i)=>!Number.isFinite(v)||Math.abs(v-normal[i])>1e-7)||
+    !(r.file instanceof Blob)||r.file.size===0)throw Error("Section export result is stale or invalid.");
+  download(r.file,state.name.replace(/\.(step|stp)$/i,"")+"-section-curves.step");
+  say("Exported native STEP contour curves only; full solid unchanged.");
 });
 for(const id of probeInputs)$(id).oninput=clearProbe;
 $("probe-run").onclick=()=>act("Measuring material intervals along native section normal…",async()=>{

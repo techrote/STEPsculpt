@@ -40,6 +40,8 @@ must produce a validated CAD solid and a usable STEP round trip.
   Still open: explicit, safely replayable operations,
   reference reassociation after topology
   changes, import/export handling, tool shortcuts and efficient selection.
+  Native curve-only section STEP export (axis, face and custom planes), with
+  checked STEP reimport, now supports cross-section reuse in external CAD.
 - **E — Fixture and independent qualification.** Original synthetic tray,
   enclosure halves, stepped bosses, planar and curved cutouts, compound
   bodies, difficult corners and sequential changes. Measure dimensions,

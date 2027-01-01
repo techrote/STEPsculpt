@@ -1054,7 +1054,7 @@ export async function createStepSession(wasm){
   // Intersect the committed B-rep with an analytic infinite plane. The
   // result is read-only topology: edge lengths are native, polylines are
   // a bounded display approximation, never exported or made selectable.
-  function section(d){
+  async function section(d,exportCurves=false){
     if(d.revision!==revision)throw Error("Section is stale; inspect the current committed solid.");
     if(!["x","y","z","face","custom"].includes(d.axis)||!Number.isFinite(d.offset)||Math.abs(d.offset)>1e9)
       throw Error("Choose a model axis, planar face or custom normal and finite section offset in millimeters.");
@@ -1081,7 +1081,19 @@ export async function createStepSession(wasm){
       if(d.faceKey!==undefined)throw Error("Axis section does not use a face reference.");
       n[["x","y","z"].indexOf(d.axis)]=1;
     }
-    let plane,tool,result;const edges=[],segments=[];
+    let plane,tool,result;const edges=[],segments=[],signatures=[];
+    // Native curve samples are a conservative roundtrip guard only, never
+    // the source of exported geometry. Refuse altered parametrizations.
+    function signature(e){
+      const points=[];
+      for(const t of [0,.25,.5,.75,1]){
+        const v=e.pointAt(t);try{points.push(v.toTuple());}finally{v.delete();}
+      }
+      return {kind:e.geomType,length:e.length,points};
+    }
+    const nearPoint=(a,b)=>norm(sub(a,b))<=1e-6+64*Number.EPSILON*Math.max(...a.concat(b).map(Math.abs));
+    const matches=(a,b)=>a.kind===b.kind&&Math.abs(a.length-b.length)<=1e-6+1e-9*a.length&&
+      (a.points.every((p,i)=>nearPoint(p,b.points[i]))||a.points.every((p,i)=>nearPoint(p,b.points[4-i])));
     try{
       plane=new oc.gp_Pln(...n,-coordinate);
       tool=new oc.BRepAlgoAPI_Section(shape.wrapped,plane,false);
@@ -1106,7 +1118,41 @@ export async function createStepSession(wasm){
             previous=point;
           }
           edges.push({kind,length});
+          if(exportCurves){
+            if(edges.length>1024)throw Error("Contour export is limited to 1024 native edges.");
+            signatures.push(signature(e));
+          }
         }finally{e.delete();}
+      }
+      if(exportCurves){
+        if(!edges.length)throw Error("There are no native section curves to export.");
+        // Export the actual OCCT section shape, not display polylines. Check
+        // the serialized STEP by reading it back before exposing the file.
+        const handle=result;result=undefined;const contour=castAndDelete(handle);
+        let imported,check;
+        try{
+          check=new oc.BRepCheck_Analyzer(contour.wrapped,true,false,false);
+          if(!check.IsValid())throw Error("Native section topology is invalid.");
+          const file=await contour.blobSTEP();
+          imported=await importSTEP(file);
+          check.delete();check=undefined;check=new oc.BRepCheck_Analyzer(imported.wrapped,true,false,false);
+          if(!check.IsValid())throw Error("STEP contour reimport is invalid.");
+          for(const kind of ["solid","face"])for(const item of iterTopo(imported.wrapped,kind)){
+            item.delete();throw Error("STEP contour unexpectedly contains material geometry.");
+          }
+          const remaining=signatures.slice();
+          for(const item of iterTopo(imported.wrapped,"edge")){
+            const e=castAndDelete(item);
+            try{
+              const sig=signature(e),at=remaining.findIndex(x=>matches(x,sig));
+              if(at<0)throw Error("STEP contour roundtrip changed native curve geometry.");
+              remaining.splice(at,1);
+            }finally{e.delete();}
+          }
+          if(remaining.length)throw Error("STEP contour roundtrip lost native curves.");
+          return {file,revision,axis:d.axis,offset:d.offset,normal:n,coordinate,
+            ...(d.axis==="face"?{faceKey:d.faceKey}:{}),edgeCount:edges.length,length:edges.reduce((a,e)=>a+e.length,0)};
+        }finally{check?.delete();imported?.delete();contour.delete();}
       }
       return {revision,axis:d.axis,offset:d.offset,normal:n,coordinate,...(d.axis==="face"?{faceKey:d.faceKey}:{}),edges,length:edges.reduce((a,e)=>a+e.length,0),segments:Float32Array.from(segments),region:sectionArea(n,coordinate)};
     }finally{result?.delete();tool?.delete();plane?.delete();}
@@ -1127,7 +1173,7 @@ export async function createStepSession(wasm){
     if(op==="history")return {revision,history:history()};
     if(op==="measure")return clearance(d);
     if(op==="bodyOverlap")return bodyOverlap(d);
-    if(op==="section")return section(d);
+    if(op==="section"||op==="exportSection")return section(d,op==="exportSection");
     if(op==="thickness")return thickness(d);
     if(op==="remesh"){
       if(![.01,.04,.15].includes(d.tolerance))throw Error("Unknown display quality.");
@@ -1225,6 +1271,7 @@ export async function createStepSession(wasm){
       if(op==="measure")data={...data,keys:Array.isArray(data.keys)?[...data.keys]:[],
         ...(data.refs===undefined?{}:{refs:Array.isArray(data.refs)?data.refs.map(r=>r&&{target:r.target,key:r.key}):null})};
       if(op==="thickness")data={revision:data.revision,origin:Array.isArray(data.origin)?[...data.origin]:null,direction:Array.isArray(data.direction)?[...data.direction]:null};
+      if(op==="section"||op==="exportSection")data={...data,...(Array.isArray(data.normal)?{normal:[...data.normal]}:{})};
       if(op==="exportBody")data={revision:data.revision,bodyKey:data.bodyKey};
       if(op==="bodyOverlap")data={revision:data.revision,keys:Array.isArray(data.keys)?[...data.keys]:null};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
