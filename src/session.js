@@ -34,7 +34,7 @@ export async function createStepSession(wasm){
       ...(usesAngle?{angle:request.angle??(mode==="countersink"||mode==="counterseat"?90:45)}:{}),
       ...(usesAngle&&["chamfer","chamfillet"].includes(mode)?{side:request.side??0}:{}),
       ...(depth!==undefined?{usedDepth:depth}:{}),
-      ...(["counterbore","counterseat","recess","drill"].includes(mode)?{requestedDepth:request.depth}:{}),clamp:!!request.clamp};
+      ...(["counterbore","counterseat","recess","drill","pad"].includes(mode)?{requestedDepth:request.depth}:{}),clamp:!!request.clamp};
     past.push(shape);pastOps.push(receipt);
     if(past.length>20){past.shift().delete();pastOps.shift();firstStep++;}
     clear(future);futureOps.length=0;
@@ -745,6 +745,57 @@ export async function createStepSession(wasm){
       const result=candidate;candidate=null;return {s:result,m,depth};
     }finally{cutter?.delete();candidate?.delete();}
   }
+  // Native added inset pad: keep the retained flat border, and prove the
+  // offset top profile and exact volume on the original solid. This is
+  // not a mesh extrusion or an approximate face offset.
+  function padEdit(d){
+    if(d.target!=="face"||d.edges.length!==1||d.revision!==revision)
+      throw Error("Select one current native planar face for an inset raised pad.");
+    const f=recessInfo.get(d.edges[0]),r=f?.recess,c=f?.circularRecess;
+    if(!f||(!r&&!c)||f.bodyKeys.length!==1)
+      throw Error("Choose a hole-free rectangular or circular planar face for a raised pad.");
+    const scope=bodies.find(b=>b.key===f.bodyKeys[0]);
+    if(!scope||(d.bodyKey!==undefined&&d.bodyKey!==scope.key)||!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1)
+      throw Error("Raised pad requires an exclusive native face in one solid or an unambiguous flat compound.");
+    const margin=d.size,height=d.depth,limit=c?c.radius:Math.min(r.width,r.height)/2;
+    if(!Number.isFinite(margin)||margin<=1e-6||margin>=limit-1e-6||!Number.isFinite(height)||height<=1e-6)
+      throw Error("Retained border must leave a positive pad, and height must be positive.");
+    const inset=c?{center:c.center,radius:c.radius-margin}:{...r,width:r.width-2*margin,height:r.height-2*margin};
+    const top={...inset,center:inset.center.map((x,i)=>x+height*f.normal[i])};
+    const expected=(c?Math.PI*inset.radius**2:inset.width*inset.height)*height;
+    if(!Number.isFinite(expected)||expected<=0)throw Error("Pad volume must be finite and positive.");
+    let profile,dir,pad,candidate;
+    try{
+      if(c)pad=makeCylinder(inset.radius,height,c.center,f.normal);
+      else{profile=makePolygon(corners(inset));dir=new Vector(f.normal.map(x=>height*x));pad=basicFaceExtrusion(profile,dir);}
+      validate(pad);
+      // Even point/edge contact with another body is not a clearance.
+      // Resolve actual native solid extrema before fusing; no AABB-only test.
+      const solids=[...iterTopo(shape.wrapped,"solid")];
+      try{
+        for(const other of solids)if(hash(other)!==scope.id){
+          const dist=new oc.BRepExtrema_DistShapeShape();
+          try{
+            dist.LoadS1(pad.wrapped);dist.LoadS2(other);
+            if(!dist.Perform()||!dist.IsDone()||dist.NbSolution()<1||!Number.isFinite(dist.Value())||dist.Value()<=1e-6)
+              throw Error("Raised pad touches another body or its native clearance is unverified.");
+          }finally{dist.delete();}
+        }
+      }finally{solids.forEach(x=>x.delete());}
+      candidate=nonDestructiveBoreBoolean(shape,pad,scope,true);validate(candidate);assertUntouchedBodies(candidate,scope,true);
+      const m=read(candidate);
+      if(m.bodies.length!==bodies.length||Math.abs(m.volume-committedVolume-expected)>Math.max(1e-6,expected*1e-5))
+        throw Error("Raised pad overlaps existing material or changes body connectivity.");
+      const byKey=new Map(m.edges.map(e=>[e.key,e])),sameNormal=g=>g.normal&&dot(g.normal,f.normal)>.999999;
+      const match=(w,value,g)=>c?sameCircle(circleRim(w,byKey),value):sameRectangle(rectangle(w,byKey,g.normal),value);
+      const rim=m.faces.find(g=>sameNormal(g)&&g.bodyKeys.length===1&&g.wires?.length===2&&
+        g.wires.some(w=>w.outer&&match(w,r??c,g))&&g.wires.some(w=>!w.outer&&match(w,inset,g)));
+      if(!rim||!m.faces.some(g=>sameNormal(g)&&g.bodyKeys.length===1&&g.bodyKeys[0]===rim.bodyKeys[0]&&
+          (c?sameCircle(g.circularRecess,top):sameRectangle(g.recess,top))))
+        throw Error("Requested retained native border and raised flat top could not be verified.");
+      const result=candidate;candidate=null;return {s:result,m,depth:height};
+    }finally{profile?.delete();dir?.delete();pad?.delete();candidate?.delete();}
+  }
   function recessEdit(d){
     if(d.target!=="face"||d.edges.length!==1)throw Error("Select one rectangular, circular, equal-radius rounded-rectangle or strict convex polygonal planar face.");
     if(d.revision!==revision)throw Error("Recess selection must match the committed solid revision.");
@@ -1210,9 +1261,9 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":d.mode==="recess"?"border width.":["reduce","drill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
-        const {s,m,depth}=d.mode==="recess"?recessEdit(d):d.mode==="drill"?drillEdit(d):boreEdit(d);
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
+        const {s,m,depth}=d.mode==="recess"?recessEdit(d):d.mode==="drill"?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }

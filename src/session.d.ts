@@ -1,4 +1,4 @@
-export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill";
+export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill" | "pad";
 export interface FinishRequest {
   mode: FinishMode;
   target?: "edge" | "vertex" | "face";
@@ -8,9 +8,9 @@ export interface FinishRequest {
   revision?: number | null;
   /** Optional exclusive body scope; requires the current revision. Rejects a change to other solids. */
   bodyKey?: number;
-  /** Ream and reduce use final straight bore diameter; deepen and shallow use absolute final blind depth; other bore modes use outside diameter; recess uses retained border; drill uses final diameter; other modes use finish size. */
+  /** Ream and reduce use final straight bore diameter; deepen and shallow use absolute final blind depth; other bore modes use outside diameter; recess and pad use retained border; drill uses final diameter; other modes use finish size. */
   size: number;
-  /** Counterbore axial depth, Counterseat straight recess depth, inset pocket depth, or centered blind bore depth. Countersink computes depth from included angle. */
+  /** Counterbore axial depth, Counterseat straight recess depth, inset pocket depth, raised pad height, or centered blind bore depth. Countersink computes depth from included angle. */
   depth?: number;
   radius?: number;
   angle?: number;
