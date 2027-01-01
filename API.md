@@ -148,8 +148,13 @@ current committed B-rep with the infinite analytic plane at the given model
 coordinate (mm) using OCCT. Alternatively, `axis: "face"` requires a current
 native planar `faceKey`; the offset is signed millimeters along that face's
 normal from its analytic supporting plane. The native session resolves the
-plane from the key, never accepts arbitrary display normals, and rejects
-curved, unknown or stale references. The reference defines a plane through
+plane from the key (never a display normal), and rejects curved, unknown or stale
+references. Alternatively, `axis: "custom"` accepts an explicit numeric
+`normal: [nx, ny, nz]` and finite signed distance `offset` in mm from model
+origin along that normal. The normal is normalized natively; equivalent
+positive-scaled vectors define the same plane, and reversing both the vector
+and distance defines the same plane with opposite positive side. Magnitude
+must be between 1e-12 and 1e9; mixed face/normal references are refused. The reference defines a plane through
 all bodies rather than an exclusive body filter. Returns
 `{revision, axis, offset, normal, coordinate, faceKey?, edges, length, segments, region}`,
 where the normalized XYZ vector and signed coordinate define

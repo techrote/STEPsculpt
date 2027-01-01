@@ -12,9 +12,8 @@ must produce a validated CAD solid and a usable STEP round trip.
   Finite native mixed face/edge/vertex pair clearance with a revision-scoped
   pin-first reference and orthographic axis/planar
   normal views are implemented and browser-qualified. Axis-plane and native selected-planar-face offset section inspection with
-  flip/uncapped clipped viewport and native per-body plane intersection area are implemented. Still open: user-defined
-  non-face arbitrary plane, section thickness analysis and
-  large assembly navigation.
+  flip/uncapped clipped viewport and native per-body plane intersection area are implemented. Explicit arbitrary-plane inspection using a normalized custom normal and signed distance
+  is implemented. Still open: section thickness analysis and large assembly navigation.
 - **B — Native finishing.** Expand chain/corner coverage, robust rolling-ball
   blends, asymmetric/angled bevels and compound chamfillets/flatillets.
   Preserve committed geometry on failure; define exact failure and fallback

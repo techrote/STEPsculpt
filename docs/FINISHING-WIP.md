@@ -844,3 +844,45 @@ Screenshot reviewed: three enlarged rims, smaller original rim and
 unchanged spare body visible. Two standalone builds byte-identical:
 10,922,207 bytes, SHA256
 32b0274203bb7d8d57f7e43b2315a6c308957732371a6277bf5069af27d4be21.
+
+## 2027-01-01 03:01 - Explicit oblique section inspection
+
+Exact source baseline: f7d44e0115c4e929f467ad29d3a2a973fc19e9c5.
+
+Stage A: inspect any model plane using a custom normal vector and signed
+distance from the origin, without requiring an existing planar face. Native
+session normalizes finite, bounded nonzero vectors independently. Positive
+scaled normals give the same plane; reversed normal plus reversed distance
+gives the same intersection with opposite positive side. Invalid, stale,
+ambiguous or mixed-key references are rejected before native work. Existing
+axis and face modes are unchanged. The viewport estimates the range from
+display geometry only; section edges and independently computed per-body
+intersection areas are actual native OCCT, never used as edit geometry.
+Changing normal clears the old receipt and resets distance to the midpoint
+of projected display bounds. Set signed distance after selecting the normal.
+
+Native baseline rejected custom mode. 42 focused native tests now pass,
+including independent analytical diagonal section (13.254833996 mm2 area,
+35.313708499 mm perimeter), equivalence under normal scaling and signed
+reversal, axis equivalence, outside plane, eight invalid normals, stale
+revision, mixed reference, unchanged export/reimport, separate-body diagonal
+intersection. First test expected two section faces in one solid; actual
+bore tangent to top/bottom separated the specimen into two native solids.
+Corrected the oracle to verify both body identities and one face each; no
+relaxation of measured geometry. Retained 25 native axis, 163 shifted
+inclined face, 72 area, 45 bore enlargement and 93 history checks pass.
+
+Actual offline Chrome software-rendering browser exercised explicit XYZ
+input, zero-vector refusal, measured eight section edges / 42.5945 mm
+total length / 27.4833 mm2 area on a separate vertically bored plate,
+both clip sides, rescaled vector equivalence, read-only selection refusal,
+native STEP download/reimport unchanged, and exit. Both captures inspected:
+opposite native half silhouettes and cyan contour are visible, with numerical
+inputs and area receipt. Retained selected-face actual canvas-pick workflow
+also passes. No network requests or page errors; no owner desktop, physical
+part or GPU performance claim. Two standalone builds byte-identical,
+10,924,717 bytes SHA256 1a56d2f4ee308429fb4d9b1e0df90777a3449f4527167e7bdb3335b14fad61fe.
+Reused existing exact dependencies through a junction; browser harness from
+already cached Playwright 1.64.1, no network/package scripts. Next: reusable
+parameter presets with fresh explicit selection or selected section thickness
+analysis, not another oblique-plane witness.

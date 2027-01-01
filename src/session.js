@@ -758,10 +758,19 @@ export async function createStepSession(wasm){
   // a bounded display approximation, never exported or made selectable.
   function section(d){
     if(d.revision!==revision)throw Error("Section is stale; inspect the current committed solid.");
-    if(!["x","y","z","face"].includes(d.axis)||!Number.isFinite(d.offset)||Math.abs(d.offset)>1e9)
-      throw Error("Choose a model axis or planar face and finite section offset in millimeters.");
+    if(!["x","y","z","face","custom"].includes(d.axis)||!Number.isFinite(d.offset)||Math.abs(d.offset)>1e9)
+      throw Error("Choose a model axis, planar face or custom normal and finite section offset in millimeters.");
     let n=[0,0,0],coordinate=d.offset;
-    if(d.axis==="face"){
+    if(d.axis!=="custom"&&d.normal!==undefined)throw Error("Only custom sections accept an explicit normal.");
+    if(d.axis==="custom"){
+      if(d.faceKey!==undefined)throw Error("Custom section does not use a face reference.");
+      if(!Array.isArray(d.normal)||d.normal.length!==3||!d.normal.every(Number.isFinite))
+        throw Error("Enter a finite, nonzero custom normal vector.");
+      const magnitude=Math.hypot(...d.normal);
+      if(!Number.isFinite(magnitude)||magnitude<1e-12||magnitude>1e9)
+        throw Error("Custom normal magnitude must lie between 1e-12 and 1e9.");
+      n=d.normal.map(v=>v/magnitude);
+    }else if(d.axis==="face"){
       const f=faceInfoByKey.get(d.faceKey);
       if(!f)throw Error("Unknown section reference face.");
       if(f.kind!=="PLANE"||!f.normal?.every(Number.isFinite)||!f.planeOrigin?.every(Number.isFinite)||

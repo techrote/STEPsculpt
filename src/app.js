@@ -94,6 +94,13 @@ function clearSectionReference(){
   state.sectionReference=null;
   if($("section-axis").value==="face")$("section-axis").value="z";
 }
+const customNormalInputs=["section-normal-x","section-normal-y","section-normal-z"];
+function customSectionNormal(){
+  const values=customNormalInputs.map(k=>$(k).value.trim());
+  const n=values.map(Number),len=Math.hypot(...n);
+  return values.every(Boolean)&&n.every(Number.isFinite)&&Number.isFinite(len)&&len>=1e-12&&len<=1e9
+    ?n.map(v=>v/len):null;
+}
 function sectionOffset(){
   if(!state.model)return;
   const axis=$("section-axis").value,ref=sectionReference();
@@ -107,6 +114,14 @@ function sectionOffset(){
     $("section-range").textContent="Approx. display bounds from face: "+lo.toFixed(2)+" … "+hi.toFixed(2)+" mm";
     $("section-reference").textContent="Face "+ref.key+" reference snapshot · signed offset along face normal · section uses all bodies.";
     $("section-offset-label").textContent="Offset from face (mm)";
+  }else if(axis==="custom"){
+    const n=customSectionNormal(),p=state.model.positions;
+    $("section-offset-label").textContent="Signed distance from origin (mm)";
+    $("section-reference").textContent=n?"Custom normal is normalized; sign selects the positive side. All bodies included.":"Enter three finite components for a nonzero normal.";
+    if(n)for(let i=0;i<p.length;i+=3){
+      const d=n[0]*p[i]+n[1]*p[i+1]+n[2]*p[i+2];lo=Math.min(lo,d);hi=Math.max(hi,d);
+    }
+    $("section-range").textContent=n?"Approx. display bounds along normal: "+lo.toFixed(2)+" .. "+hi.toFixed(2)+" mm":"";
   }else{
     solid.geometry.computeBoundingBox();
     const i=["x","y","z"].indexOf(axis),box=solid.geometry.boundingBox;
@@ -119,8 +134,10 @@ function sectionOffset(){
 function showSection(receipt){
   const axis=$("section-axis").value,ref=sectionReference();
   const n=receipt.normal,coordinate=receipt.coordinate;
+  const custom=axis==="custom"?customSectionNormal():null;
   if(receipt.revision!==state.model?.revision||receipt.axis!==axis||
     (axis==="face"&&(!ref||receipt.faceKey!==ref.key))||
+    (axis==="custom"&&(!custom||!Array.isArray(n)||n.some((v,i)=>Math.abs(v-custom[i])>1e-7)||coordinate!==Number($("section-offset").value)))||
     receipt.offset!==Number($("section-offset").value)||!Number.isFinite(receipt.length)||receipt.length<0||
     n?.length!==3||!n.every(Number.isFinite)||Math.abs(Math.hypot(...n)-1)>1e-7||
     !Number.isFinite(coordinate)||!receipt.segments.every(Number.isFinite))throw Error("Stale or invalid section receipt.");
@@ -282,7 +299,10 @@ function ui(){
   $("undo").disabled=b||!m?.undo;$("redo").disabled=b||!m?.redo;
   updateHistory();
   const sliced=!!state.section;
-  for(const k of ["section-axis","section-offset","section-run"])$(k).disabled=b||!m||!!state.preview;
+  for(const k of ["section-axis","section-offset","section-run",...customNormalInputs])$(k).disabled=b||!m||!!state.preview;
+  const customAxis=$("section-axis").value==="custom";
+  $("section-normal-options").hidden=!customAxis;
+  if(customAxis&&!customSectionNormal())$("section-run").disabled=true;
   $("section-exit").disabled=b||!sliced;$("section-flip").disabled=b||!sliced;
   $("section-use-face").disabled=b||sliced||!selectedSectionFace();
   $("section-axis").querySelector('option[value="face"]').disabled=!sectionReference();
@@ -522,6 +542,7 @@ $("section-use-face").onclick=()=>{
   $("section-axis").querySelector('option[value="face"]').disabled=false;$("section-axis").value="face";
   sectionOffset();ui();say("Native plane referenced from Face "+face.key+". Set signed offset, then Inspect section.");
 };
+for(const k of customNormalInputs)$(k).oninput=()=>{clearSection();sectionOffset();ui();};
 $("section-offset").oninput=()=>{clearSection();ui();};
 $("section-flip").onchange=sectionClip;
 $("section-exit").onclick=()=>{clearSection();refresh();say("Section closed. Full solid restored.");};
@@ -530,7 +551,9 @@ $("section-run").onclick=()=>act("Computing native section…",async()=>{
   if(!$("section-offset").value.trim())throw Error("Enter a section offset in millimeters.");
   const axis=$("section-axis").value,ref=sectionReference();
   if(axis==="face"&&!ref)throw Error("Reference a current planar face first.");
-  const receipt=await send("section",{revision:state.model.revision,axis,offset:Number($("section-offset").value),...(axis==="face"?{faceKey:ref.key}:{})});
+  const normal=axis==="custom"?customSectionNormal():null;
+  if(axis==="custom"&&!normal)throw Error("Enter a finite nonzero custom normal.");
+  const receipt=await send("section",{revision:state.model.revision,axis,offset:Number($("section-offset").value),...(axis==="face"?{faceKey:ref.key}:axis==="custom"?{normal}:{})});
   state.chosen.clear();clearChainDiagnostics();refresh();
   showSection(receipt);say("Native section ready. Inspection only; solid unchanged.");
 });
