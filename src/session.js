@@ -1369,7 +1369,7 @@ export async function createStepSession(wasm){
       if(!(op==="undo"?past:future).length)return{};
       return moveHistory(firstStep+past.length+(op==="undo"?-1:1));
     }
-    if(op==="exportBody"){
+    if(op==="exportBody"||op==="meshBody"){
       if(d.revision!==revision||!Number.isInteger(d.bodyKey))
         throw Error("Body export selection is stale or unknown.");
       const scope=bodies.find(b=>b.key===d.bodyKey);
@@ -1388,6 +1388,15 @@ export async function createStepSession(wasm){
           const volume=Math.abs(measureVolume(part));
           if(!Number.isFinite(volume)||Math.abs(volume-scope.volume)>Math.max(1e-7,scope.volume*1e-9))
             throw Error("Body export volume does not match the selected native solid.");
+          if(op==="meshBody"){
+            // Tessellate the exact native solid at current display quality.
+            // Never use cropped view triangles or alter the committed shape.
+            const m=part.mesh(options),positions=Float32Array.from(m.vertices),triangles=Uint32Array.from(m.triangles);
+            if(!positions.length||positions.length%3||!triangles.length||triangles.length%3||
+               triangles.length>1500000||positions.some(x=>!Number.isFinite(x))||
+               triangles.some(i=>i>=positions.length/3))throw Error("The scoped native mesh is empty, invalid or too large.");
+            return {mesh:{positions,triangles},revision,bodyKey:scope.key,volume};
+          }
           return {file:await part.blobSTEP(),revision,bodyKey:scope.key,volume};
         }finally{part.delete();}
       }finally{solids.forEach(s=>s.delete());}
@@ -1407,7 +1416,7 @@ export async function createStepSession(wasm){
         ...(data.refs===undefined?{}:{refs:Array.isArray(data.refs)?data.refs.map(r=>r&&{target:r.target,key:r.key}):null})};
       if(op==="thickness")data={revision:data.revision,origin:Array.isArray(data.origin)?[...data.origin]:null,direction:Array.isArray(data.direction)?[...data.direction]:null};
       if(op==="section"||op==="exportSection")data={...data,...(Array.isArray(data.normal)?{normal:[...data.normal]}:{})};
-      if(op==="exportBody")data={revision:data.revision,bodyKey:data.bodyKey};
+      if(op==="exportBody"||op==="meshBody")data={revision:data.revision,bodyKey:data.bodyKey};
       if(op==="bodyOverlap")data={revision:data.revision,keys:Array.isArray(data.keys)?[...data.keys]:null};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{

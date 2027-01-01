@@ -288,7 +288,7 @@ function ui(){
   const m=state.model,b=state.busy,n=state.chosen.size;
   for(const k of ["open","demo","sample"])$(k).disabled=b;
   for(const k of ["save","frame","all","edge-list","stl","detail","body-filter","view-direction"])$(k).disabled=b||!m;
-  $("export-body").disabled=b||!m||state.bodyKey===null||!!state.preview||!!state.section;
+  for(const id of ["export-body","stl-body"])$(id).disabled=b||!m||state.bodyKey===null||!!state.preview||!!state.section;
   const overlapUnavailable=b||!m||m.bodies.length<2||!!state.preview||!!state.section;
   for(const k of ["overlap-a","overlap-b"])$(k).disabled=overlapUnavailable;
   const oa=$("overlap-a").value,ob=$("overlap-b").value;
@@ -845,21 +845,31 @@ $("detail").onchange=()=>act("Refreshing display mesh.",async()=>{
   state.chosen=new Set(collection().filter(g=>identities.has(g[field])).map(g=>g.key));refresh();
   say("Display detail updated. CAD geometry unchanged.");
 });
-$("stl").onclick=()=>{
-  refresh();
+function stlBlob(mesh){
   const binary=$("stl-encoding").value==="binary";
-  // The viewport may contain just one body's triangle indices; STL continues
-  // to export the complete committed display mesh, not the filtered view.
-  const full=new T.BufferGeometry();full.setAttribute("position",new T.BufferAttribute(state.model.positions,3));
-  full.setIndex(new T.BufferAttribute(state.model.triangles,1));
+  const full=new T.BufferGeometry();full.setAttribute("position",new T.BufferAttribute(mesh.positions,3));
+  full.setIndex(new T.BufferAttribute(mesh.triangles,1));
   let result;
   try{result=new STLExporter().parse(new T.Mesh(full,solid.material),{binary});}finally{full.dispose();}
   if(!binary){
     const dp=Math.max(3,Math.min(12,Math.floor(Number($("stl-precision").value)||7)));
     result=result.replace(/(vertex )([^\n]+)/g,(_,a,b)=>a+b.trim().split(/\s+/).map(x=>Number(x).toFixed(dp)).join(" "));
   }
-  download(new Blob([result],{type:"model/stl"}),state.name.replace(/\.(step|stp)$/i,"")+"-mesh.stl");say("Exported a tessellated copy. STEP solid unchanged.");
+  return new Blob([result],{type:"model/stl"});
+}
+$("stl").onclick=()=>{
+  refresh();
+  // Ordinary full export includes every committed solid even while isolated.
+  download(stlBlob(state.model),state.name.replace(/\.(step|stp)$/i,"")+"-mesh.stl");say("Exported a tessellated copy. STEP solid unchanged.");
 };
+$("stl-body").onclick=()=>act("Tessellating scoped native solid.",async()=>{
+  const bodyKey=state.bodyKey,revision=state.model.revision;
+  const r=await send("meshBody",{revision,bodyKey});
+  if(r.revision!==revision||state.model.revision!==revision||r.bodyKey!==bodyKey||state.bodyKey!==bodyKey)
+    throw Error("Scoped mesh result is stale.");
+  download(stlBlob(r.mesh),state.name.replace(/\.(step|stp)$/i,"")+"-body-"+bodyKey+".stl");
+  say("Exported tessellated Body "+bodyKey+" only. Full STEP and STL remain unchanged.");
+});
 for(const id of ["overlap-a","overlap-b"])$(id).onchange=()=>{$("overlap-facts").textContent="";ui();};
 $("overlap-run").onclick=()=>act("Checking native material overlap.",async()=>{
   $("overlap-facts").textContent="";

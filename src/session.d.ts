@@ -86,6 +86,8 @@ export interface StepSession {
   execute(command:"export"):Promise<{file:Blob}>;
   /** Read-only STEP of exactly one current native solid, retaining model placement. */
   execute(command:"exportBody",data:{revision:number;bodyKey:number}):Promise<{file:Blob;revision:number;bodyKey:number;volume:number}>;
+  /** Fresh current-quality tessellation of one committed native solid, preserving model coordinates. */
+  execute(command:"meshBody",data:{revision:number;bodyKey:number}):Promise<{mesh:{positions:Float32Array;triangles:Uint32Array};revision:number;bodyKey:number;volume:number}>;
   execute(command:"edit"|"preview", data:FinishRequest):Promise<{model:Model;usedSize:number;usedDepth?:number}>;
   execute(command:"undo"|"redo"):Promise<{model?:Model}>;
   execute(command:"history"):Promise<{revision:number;history:FinishingHistory}>;
