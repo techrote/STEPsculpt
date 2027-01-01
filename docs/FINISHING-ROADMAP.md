@@ -27,8 +27,10 @@ must produce a validated CAD solid and a usable STEP round trip.
   bore finishing, face-local recess and offset, outer seam
   shadow-lines. Native validity, exact dimensions and containment; clearly
   reject unsupported curved/multi-body cases rather than approximating.
-- **D — Workflow.** Parameter inspection, reusable presets and safely
-  replayable operations, explicit reference reassociation after topology
+- **D — Workflow.** Session finish receipts with requested/effective parameters and
+  direct retained native checkpoint restoration are implemented and browser-qualified.
+  Still open: reusable presets and explicit, safely replayable operations,
+  reference reassociation after topology
   changes, import/export handling, tool shortcuts and efficient selection.
 - **E — Fixture and independent qualification.** Original synthetic tray,
   enclosure halves, stepped bosses, planar and curved cutouts, compound

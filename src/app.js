@@ -220,6 +220,40 @@ function fit(){
   else{viewSpan=r*2.3;cam.zoom=1;cam.position.copy(s.center).addScaledVector(viewDirection,r*3.4);}
   cam.near=r*.001;cam.far=r*1000;projection();orbit.update();cam.updateMatrixWorld();
 }
+function historyFacts(){
+  const h=state.model?.history, select=$("history-step"), step=Number(select.value);
+  const summary=$("history-facts"),receipt=h?.operations.find(o=>o.step===step);
+  if(!h){summary.textContent="";return;}
+  if(!receipt){summary.textContent=h.firstStep?"Earliest retained native checkpoint; earlier edits were retired.":"Original loaded native solid.";return;}
+  const n=x=>x.toLocaleString(undefined,{maximumFractionDigits:4});
+  const sizeLabel=boreMode(receipt.mode)?"Diameter":receipt.mode==="recess"?"Border":"Size";
+  summary.textContent=[receipt.mode+" · "+receipt.count+" "+receipt.target+(receipt.count===1?"":"s"),
+    sizeLabel+": "+n(receipt.requestedSize)+" mm"+(receipt.usedSize!==receipt.requestedSize?" → "+n(receipt.usedSize)+" mm used":""),
+    receipt.usedRadius!==undefined?"Radius "+n(receipt.requestedRadius)+" mm"+(receipt.usedRadius!==receipt.requestedRadius?" → "+n(receipt.usedRadius)+" mm used":""):"",
+    receipt.usedDepth!==undefined?(receipt.mode==="counterseat"?"Total depth ":"Depth ")+n(receipt.usedDepth)+" mm"+(receipt.mode==="counterseat"?" (straight recess "+n(receipt.requestedDepth)+" mm)":""):"",
+    receipt.angle!==undefined?"Angle "+n(receipt.angle)+"°"+(receipt.side!==undefined?" / face "+(receipt.side?"B":"A"):""):"",
+    receipt.bodyKey!==undefined?"Historical body "+receipt.bodyKey:"",
+    "Volume "+n(receipt.beforeVolume)+" → "+n(receipt.afterVolume)+" mm³"].filter(Boolean).join(" · ");
+}
+function updateHistory(){
+  const m=state.model,h=m?.history,select=$("history-step");
+  if(state.historyRevision!==m?.revision){
+    state.historyRevision=m?.revision;
+    select.replaceChildren();
+    if(h){
+      const base=document.createElement("option");base.value=h.firstStep;base.textContent=h.firstStep?"Earliest retained #"+h.firstStep:"Original solid";select.append(base);
+      for(const o of h.operations){
+        const item=document.createElement("option");item.value=o.step;
+        item.textContent="#"+o.step+" "+o.mode+" ("+o.count+")"+(o.step>h.currentStep?" · redo":"");select.append(item);
+      }
+      select.value=String(h.currentStep);
+    }
+  }
+  select.disabled=state.busy||!h;
+  $("history-restore").disabled=state.busy||!h||state.preview||!!state.section||Number(select.value)===h.currentStep;
+  $("history-position").textContent=h?"Current #"+h.currentStep+" · "+m.undo+" undo / "+m.redo+" redo":"No solid loaded.";
+  historyFacts();
+}
 function ui(){
   const m=state.model,b=state.busy,n=state.chosen.size;
   for(const k of ["open","demo","sample"])$(k).disabled=b;
@@ -246,6 +280,7 @@ function ui(){
   $("mode-help").hidden=face&&state.mode!=="recess";
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
   $("undo").disabled=b||!m?.undo;$("redo").disabled=b||!m?.redo;
+  updateHistory();
   const sliced=!!state.section;
   for(const k of ["section-axis","section-offset","section-run"])$(k).disabled=b||!m||!!state.preview;
   $("section-exit").disabled=b||!sliced;$("section-flip").disabled=b||!sliced;
@@ -538,6 +573,12 @@ $("apply").onclick=()=>act("Finishing CAD solid…",async()=>{
 });
 for(const k of ["undo","redo"])$(k).onclick=()=>act("Updating history…",async()=>{
   const {model}=await send(k);if(model)display(model);say(k==="undo"?"Previous solid restored.":"Edit restored.");
+});
+$("history-step").onchange=updateHistory;
+$("history-restore").onclick=()=>act("Restoring native checkpoint.",async()=>{
+  const {model}=await send("restore",{revision:state.model.revision,step:Number($("history-step").value)});
+  if(model)display(model);
+  say("Native checkpoint restored. Later edits remain available for redo until a new edit.");
 });
 $("frame").onclick=fit;
 $("view-direction").onchange=()=>chooseView($("view-direction").value);

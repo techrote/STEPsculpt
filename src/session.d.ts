@@ -37,6 +37,16 @@ export interface Face {
   recess?: {center:[number,number,number];width:number;height:number;u:[number,number,number];v:[number,number,number]};
   wires?: {outer: boolean; edges: number[]; complete: boolean}[];
 }
+export interface OperationReceipt {
+  step:number; mode:FinishMode; target:"edge"|"vertex"|"face"; count:number;
+  requestedSize:number; usedSize:number; beforeVolume:number; afterVolume:number;
+  /** Historical scope key only, valid at original commit; not a reusable reference. */
+  bodyKey?:number; requestedRadius?:number; usedRadius?:number; angle?:number; side?:0|1;
+  requestedDepth?:number; usedDepth?:number; clamp:boolean;
+}
+export interface FinishingHistory {
+  origin:"open"|"demo"|"sample"; firstStep:number; currentStep:number; operations:OperationReceipt[];
+}
 export interface Model {
   positions: Float32Array;
   normals: Float32Array;
@@ -53,6 +63,7 @@ export interface Model {
   area: number;
   undo: number;
   redo: number;
+  history: FinishingHistory;
 }
 export interface ClearanceReference {target:"edge"|"face"|"vertex";key:number}
 export interface StepSession {
@@ -64,6 +75,8 @@ export interface StepSession {
   execute(command:"export"):Promise<{file:Blob}>;
   execute(command:"edit"|"preview", data:FinishRequest):Promise<{model:Model;usedSize:number;usedDepth?:number}>;
   execute(command:"undo"|"redo"):Promise<{model?:Model}>;
+  execute(command:"history"):Promise<{revision:number;history:FinishingHistory}>;
+  execute(command:"restore",data:{revision:number;step:number}):Promise<{model?:Model}>;
   execute(command:"remesh",data:{tolerance:.01|.04|.15}):Promise<{model:Model}>;
   dispose():Promise<void>;
 }

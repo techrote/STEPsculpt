@@ -776,3 +776,41 @@ play or hardware GPU performance claim. Two exact deterministic builds:
 No dependency, engine, license or unrelated changes. Next phase: true
 native arbitrary-plane inspection or operation-history replay safeguards,
 rather than repeating this clearance witness.
+
+## 2027-01-01 01:01 — retained native operation history
+
+Exact source baseline: d23dd1acd68032e0edc67b21f618baa1a34788f8.
+Stage D: native snapshot receipts stay paired with the existing bounded
+20-step undo/redo shape memory. The browser exposes a retained checkpoint
+selector, requested/effective finish dimensions, selected entity count,
+historical scope, and native volume before/after. Inspecting a receipt
+cannot alter geometry; restoring a revision-guarded step moves the exact
+native snapshot stacks after successfully reading the destination. No stale
+edge keys, speculative reassociation, or replay across altered topology.
+A fresh commit invalidates only the redo branch; preview, rejection and
+remesh retain it. Reopen clears session history, not parametric STEP data.
+
+93 focused native OCCT WASM checks passed. Synthetic two-body example:
+two matching counterseats (8.2 mm, straight recess 0.4 mm, total 2.5 mm),
+separate 20 x 16 x 1 mm pocket (320 mm3 removed), and separate 0.4 mm edge
+chamfer. Jump directly from step 3 to original, forward to step 2, redo,
+undo, remesh, refuse an invalid selection, branch with a 0.2 mm bevel,
+then STEP reimport exactly matching volume and two bodies. The clamp
+records a requested 20 mm versus effective 6.75 mm. A distinct 21-hole
+fixture verifies actual 21 commits, retention of exactly 20 snapshots,
+retired checkpoint refusal and direct restore in both directions.
+Existing independent session lifecycle, 73 native batch bore checks and
+44 native recess checks pass. No geometry algorithm was replaced.
+
+Actual offline Chrome headless software rendering verified the two-bore
+pattern and pocket, preview isolation, non-mutating parameter inspection,
+backward/forward direct restores, STEP download and native reimport,
+ordinary undo/redo, new-document reset, no HTTP requests or page errors.
+Screenshot visually reviewed: both bodies and their actual finished
+geometry plus the history panel are visible and readable. Two standalone
+builds are byte-identical, 10,921,053 bytes, SHA256
+72200a7fd4f7f72203564f2879f0c0da75985dff9433bed6a8895cabc03dda0b.
+No foreground manual/hardware GPU performance claim. Reused locked local
+dependencies through a read-only link, no duplicate engine/package clone.
+Next: explicitly safe reusable finish presets with fresh selection,
+rather than blindly replaying old native shape keys.

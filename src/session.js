@@ -16,7 +16,43 @@ function initialize(wasm){
 export async function createStepSession(wasm){
   const oc=await initialize(wasm);
   let shape,ids=new Map(),verts=new Map(),faceInfoByKey=new Map(),edgeInfo=new Map(),boreInfo=new Map(),recessInfo=new Map(),bodies=[],revision=0;
-  const past=[],future=[],options={tolerance:.04,angularTolerance:.2};
+  const past=[],future=[],pastOps=[],futureOps=[],options={tolerance:.04,angularTolerance:.2};
+  let historyOrigin="",firstStep=0,committedVolume=0;
+  // Keep display-only operation receipts paired with the exact native snapshots.
+  // Never replay old topology keys against a changed shape.
+  const history=()=>({origin:historyOrigin,firstStep,currentStep:firstStep+past.length,
+    operations:[...pastOps,...futureOps.slice().reverse()].map(o=>({...o}))});
+  function record(request,used,m,depth){
+    const mode=request.mode,compound=["chamfillet","flatillet"].includes(mode);
+    const usesAngle=["chamfer","chamfillet","countersink","counterseat"].includes(mode)&&
+      !(request.target==="vertex"&&mode==="chamfer");
+    const receipt={step:firstStep+past.length+1,mode,target:request.target??"edge",
+      count:new Set(request.edges).size,requestedSize:request.size,usedSize:used.size,
+      beforeVolume:committedVolume,afterVolume:m.volume,
+      ...(request.bodyKey!==undefined?{bodyKey:request.bodyKey}:{}),
+      ...(compound?{requestedRadius:request.radius,usedRadius:used.radius}:{}),
+      ...(usesAngle?{angle:request.angle??(mode==="countersink"||mode==="counterseat"?90:45)}:{}),
+      ...(usesAngle&&["chamfer","chamfillet"].includes(mode)?{side:request.side??0}:{}),
+      ...(depth!==undefined?{usedDepth:depth}:{}),
+      ...(["counterbore","counterseat","recess"].includes(mode)?{requestedDepth:request.depth}:{}),clamp:!!request.clamp};
+    past.push(shape);pastOps.push(receipt);
+    if(past.length>20){past.shift().delete();pastOps.shift();firstStep++;}
+    clear(future);futureOps.length=0;
+  }
+  function moveHistory(step){
+    const current=firstStep+past.length,delta=step-current;
+    if(!delta)return{};
+    const from=delta<0?past:future,to=delta<0?future:past,
+      fromOps=delta<0?pastOps:futureOps,toOps=delta<0?futureOps:pastOps;
+    const s=from[from.length-Math.abs(delta)];
+    // Read/mesh the destination before moving any stacks. On failure the
+    // current native shape, revision and both history branches stay intact.
+    const m=read(s);
+    for(let i=0;i<Math.abs(delta);i++){
+      to.push(shape);toOps.push(fromOps.pop());shape=from.pop();
+    }
+    return select(s,m);
+  }
   const hash=e=>oc.ReplicadShapeHasher.HashCode(e,HASH_CODE_MAX);
   const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
   const sub=(a,b)=>a.map((x,i)=>x-b[i]);
@@ -374,7 +410,7 @@ export async function createStepSession(wasm){
     }
   }
   function select(s,m){
-    shape=s;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));faceInfoByKey=new Map(m.faces.map(f=>[f.key,f]));
+    shape=s;committedVolume=m.volume;m.revision=++revision;ids=new Map(m.edges.map(g=>[g.key,g.edgeId]));verts=new Map(m.vertices.map(v=>[v.key,v]));faceInfoByKey=new Map(m.faces.map(f=>[f.key,f]));
     edgeInfo=new Map(m.edges.map(e=>[e.edgeId,e]));boreInfo=new Map(m.edges.filter(e=>e.bore).map(e=>[e.key,e]));recessInfo=new Map(m.faces.filter(f=>f.recess||f.circularRecess||f.roundedRecess).map(f=>[f.key,f]));bodies=m.bodies;return{model:m};
   }
   function vertexEdit(keys,d){
@@ -769,9 +805,10 @@ export async function createStepSession(wasm){
       const s=op==="demo"?makeBox([0,0,0],[30,22,15]):op==="sample"?samplePart():await importSTEP(new Blob([d.file]));
       let m;
       try{validate(s);m=read(s);}catch(e){s.delete();throw e;}
-      shape?.delete();clear(past);clear(future);return select(s,m);
+      shape?.delete();clear(past);clear(future);pastOps.length=0;futureOps.length=0;firstStep=0;historyOrigin=op;return select(s,m);
     }
     if(!shape)throw Error("Open a STEP solid first.");
+    if(op==="history")return {revision,history:history()};
     if(op==="measure")return clearance(d);
     if(op==="section")return section(d);
     if(op==="remesh"){
@@ -781,12 +818,13 @@ export async function createStepSession(wasm){
       try{oc.BRepTools.Clean(shape.wrapped);return select(shape,read(shape));}catch(e){Object.assign(options,before);throw e;}
     }
     if(op==="edit"||op==="preview"){
+      const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
       if(["counterbore","countersink","counterseat","recess"].includes(d.mode)){
         if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(d.mode==="recess"?"border width.":"outside diameter."));
         const {s,m,depth}=d.mode==="recess"?recessEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
-        past.push(shape);if(past.length>20)past.shift().delete();clear(future);return {...select(s,m),usedSize:d.size,usedDepth:depth};
+        record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }
       if(!["chamfer","fillet","chamfillet","flatillet"].includes(d.mode)||!Number.isFinite(d.size)||d.size<=0||
          (["chamfillet","flatillet"].includes(d.mode)&&(!Number.isFinite(d.radius)||d.radius<=0)))throw Error("Enter positive sizes in millimeters.");
@@ -820,13 +858,17 @@ export async function createStepSession(wasm){
         validate(s);if(scope)assertUntouchedBodies(s,scope);m=read(s);
       }catch(e){s?.delete();throw Error("No valid "+d.mode+". "+((scope||d.target==="vertex")&&e instanceof Error?e.message:"Try a smaller value or fewer edges."));}
       if(op==="preview"){s.delete();m.revision=null;return{model:m,usedSize:d.size};}
-      past.push(shape);if(past.length>20)past.shift().delete();
-      clear(future);return {...select(s,m),usedSize:d.size};
+      record(request,d,m);return {...select(s,m),usedSize:d.size};
+    }
+    if(op==="restore"){
+      if(d.revision!==revision)throw Error("History selection is stale; use the current committed model.");
+      if(!Number.isInteger(d.step)||d.step<firstStep||d.step>firstStep+past.length+future.length)
+        throw Error("History checkpoint is not retained.");
+      return moveHistory(d.step);
     }
     if(op==="undo"||op==="redo"){
-      const from=op==="undo"?past:future,to=op==="undo"?future:past,s=from.at(-1);
-      if(!s)return{};
-      const m=read(s);from.pop();to.push(shape);return select(s,m);
+      if(!(op==="undo"?past:future).length)return{};
+      return moveHistory(firstStep+past.length+(op==="undo"?-1:1));
     }
     if(op==="export")return{file:await shape.blobSTEP()};
     throw Error("Unknown command.");
@@ -844,7 +886,7 @@ export async function createStepSession(wasm){
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{
         const result=await run(op,data);
-        if(result.model)Object.assign(result.model,{undo:past.length,redo:future.length});
+        if(result.model)Object.assign(result.model,{undo:past.length,redo:future.length,history:history()});
         return result;
       });
       queue=job.then(()=>{},()=>{});
@@ -853,7 +895,7 @@ export async function createStepSession(wasm){
     dispose(){
       if(closed)return queue;
       closed=true;
-      queue=queue.then(()=>{shape?.delete();shape=undefined;clear(past);clear(future);ids.clear();verts.clear();faceInfoByKey.clear();edgeInfo.clear();});
+      queue=queue.then(()=>{shape?.delete();shape=undefined;clear(past);clear(future);pastOps.length=0;futureOps.length=0;ids.clear();verts.clear();faceInfoByKey.clear();edgeInfo.clear();});
       return queue;
     }
   });

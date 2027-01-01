@@ -70,6 +70,14 @@ orientation is retained as a view snapshot, rather than tracking later
 selections. **Perspective** returns to free orbit. Views, pan, zoom and
 Fit are inspection-only; they never change STEP geometry, export or undo.
 Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo/redo, O opens, F frames.
+Open **Native finish history** below Undo/Redo to inspect the recorded
+parameters, requested/effective dimensions, selection count and analytic
+volume before/after each operation. Choose a retained checkpoint and press
+**Restore checkpoint** to move directly to the exact earlier or later
+native solid, without rerunning topology-sensitive finishing. Later edits
+stay redoable until a new edit. The existing 20-edit capacity bounds both
+snapshots and receipts; reopening STEP starts fresh session history.
+Selecting a receipt is inspection only and cannot edit CAD geometry.
 **Save app** downloads a clean offline copy without the current part.
 **Appearance** sets independent interface and viewport palettes. Hover or focus
 the question marks for parameter explanations.
@@ -120,6 +128,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 - `node tests/rounded-recess.mjs` verifies native equal-radius rounded-rectangle pocket, complete analytic border and floor, unequal-radius/void/refusal, rotated/opposite faces and STEP history/export.
 - `node tests/circular-recess.mjs` tests native circular pockets, annular border and floor, rejected voids/holes, opposite/rotated faces, scope, and STEP history/export.
 - `node tests/recess.mjs` tests native rectangular pocket, complete border and floor, wrong scope, voids, opposite/rotated faces, and STEP history/export.
+- `node tests/history.mjs` checks native complex finishing, direct history restoration, requested/effective clamp, invalid and stale requests, branch behavior, preview isolation, and the 20-edit retention bound. Set STEP_HISTORY_FILE for the synthetic two-body browser fixture; run `node tests/history-browser.cjs <playwright-core directory> <Chrome executable> <fixture>` to qualify the offline UI.
 - `node tests/session.mjs` checks independent documents, API lifecycle
   and parallel imports/exports in Node.
 - `node tests/browser.cjs <playwright-core directory> <10 mm cube.step> <Chromium executable>`

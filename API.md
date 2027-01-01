@@ -43,6 +43,8 @@ responsive browser, run heavy session operations in a Worker; see the
 | `measure` | `{revision, target, keys: [keyA,keyB], bodyKey?}` (see below) | Native trimmed minimum distance and witness points |
 | `remesh` | `{tolerance: 0.01 | 0.04 | 0.15}`, in mm | New display geometry, unchanged analytic solid |
 | `undo` / `redo` | None | Restored model, or no model when history is empty |
+| `history` | None | Current revision and retained finish receipts, read-only |
+| `restore` | `{revision,step}` | Restore retained native snapshot, or no model for the current step |
 | `export` | None | Blob of the committed STEP document |
 
 Lengths are normalized to millimeters, areas to square millimeters, volumes
@@ -89,6 +91,26 @@ depth. The returned pair is a witness, not a promise of uniqueness. You can sele
 across bodies without bodyKey, or demand exclusive ownership with bodyKey.
 Unknown, duplicate, stale, wrong-scope or unresolved requests fail without
 changing geometry or undo/redo. Mixed selection kinds are not supported.
+
+Each committed or preview Model exposes `history` with `origin`, `firstStep`, 
+`currentStep` and chronologically ordered `operations`. Preview shows the 
+committed history only. Each operation has the step, mode, target type,
+distinct selection count, requested/effective size and any relevant radius,
+angle, scope/depth, and before/after native volume. A compound bore batch is
+one receipt and one snapshot. The current step splits applied versus redo
+operations. `history` returns the same copied receipts without changing
+model revision, topology, or export. Historical body keys are labels only,
+not reusable topology references. 
+
+`restore` takes an exact current committed revision and an integer step in
+the retained inclusive range; a stale or retired step refuses without
+mutation. It restores the existing native snapshot directly, reading the
+destination before moving history stacks. New edits discard the redo branch
+(and reuse its step numbers under a new revision); failures, previews and
+remesh do not discard it. The oldest snapshot and operation receipt retire
+together when the 20 undo-step cap is exceeded. A new open resets both.
+This is session history, not saved parametric CAD feature history, automatic
+reassociation, or a replayable macro embedded in STEP.
 
 The remesh operation changes revision but retains native shape identities
 for the unchanged geometry; edits and STEP reload may not. Render data is
