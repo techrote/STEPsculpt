@@ -47,6 +47,30 @@ export function boundaryKeys(model, chosen, kind) {
   return [...found];
 }
 
+// Expand from a single recognized opening along its actual native entrance
+// face. Opposite rims, split/coplanar but disconnected faces, different
+// diameters, blind/through mismatch and other bodies are deliberately excluded.
+export function matchingBoreKeys(model,seedKey,bodyKey=null){
+  if(!Number.isInteger(model?.revision))return [];
+  const byKey=new Map(model.edges.map(e=>[e.key,e])),seed=byKey.get(seedKey);
+  const eligible=e=>e?.bore&&e.bodyKeys?.length===1&&inBody(e,bodyKey)&&
+    e.kind==="CIRCLE"&&e.closed&&!e.seam&&Number.isFinite(e.radius)&&
+    Number.isFinite(e.bore.diameter)&&Array.isArray(e.bore.axis)&&
+    e.bore.axis.length===3&&e.bore.axis.every(Number.isFinite);
+  if(!eligible(seed))return [];
+  const rims=f=>(f.wires??[]).filter(w=>!w.outer&&w.complete&&w.edges.length===1).map(w=>w.edges[0]);
+  const faces=model.faces.filter(f=>f.kind==="PLANE"&&f.bodyKeys?.length===1&&
+    f.bodyKeys[0]===seed.bodyKeys[0]&&rims(f).includes(seedKey));
+  if(faces.length!==1)return [];
+  const keys=rims(faces[0]).filter(key=>{
+    const e=byKey.get(key);
+    return eligible(e)&&e.bodyKeys[0]===seed.bodyKeys[0]&&e.bore.kind===seed.bore.kind&&
+      Math.abs(e.radius-seed.radius)<=1e-6&&
+      Math.hypot(...e.bore.axis.map((x,i)=>x-seed.bore.axis[i]))<=1e-6;
+  });
+  return [...new Set(keys)].sort((a,b)=>a-b);
+}
+
 export function selectionFacts(model, chosen, target) {
   if (!model || !chosen.size) return [];
   const fits = collection => collection.filter(g => chosen.has(g.key));

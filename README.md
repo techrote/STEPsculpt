@@ -118,6 +118,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
+- `node tests/bore-match.mjs` checks native same-face bore-pattern extraction, opposite/other body/blind/different diameter exclusion, selection-only behavior and batch finishing. Set `STEP_MATCH_FILE` to create its fixture for `tests/bore-match-browser.cjs`.
 - `node tests/bore-batch.mjs` verifies atomic native bolt-pattern finishing, late overlap refusal, single undo and STEP roundtrip.
 - `node tests/bore-batch-browser.cjs <playwright-core directory> <Chromium executable> <fixture>` exercises the offline multi-select pattern, preview, undo, redo and export. Generate the fixture with `STEP_BATCH_FILE` while running the native test.
 - `node tests/section-face.mjs` verifies the exact tilted and translated bored-section plane, opposite signed native faces, stale/curved/unknown refusals and STEP reimport.
@@ -150,8 +151,14 @@ See [CAD finishing roadmap](docs/FINISHING-ROADMAP.md) and [qualification journa
 ### Bore finishing
 
 Pick 1–16 matching bore edges of equal diameter on one body (one opening
-per original bore; each selected end sets direction). Use Ctrl-click or
-multi-select for the bolt pattern. Preview shows all cuts at once; Apply
+per original bore; each selected end sets direction).
+For repeated bolt holes, select one recognized opening and press **Match bores
+on face**. It expands to same-diameter and same blind/through-kind openings
+on that exact native planar entrance face, not opposite rims, different
+faces or other solids. Review and deselect unwanted holes; if more than 16
+match, reduce the selection before attempting a batch finish. Selection
+alone never edits the solid. Use Ctrl-click or multi-select to adjust
+the bolt pattern. Preview shows all cuts at once; Apply
 commits one edit and Undo restores all. If a cut interferes with another
 finish, void or exterior wall, the entire batch is refused.
 **Counterbore** takes outside diameter and local axial depth. **Countersink**

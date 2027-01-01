@@ -6,7 +6,7 @@ import {LineSegments2} from "three/addons/lines/LineSegments2.js";
 import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 import {LineMaterial} from "three/addons/lines/LineMaterial.js";
 import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
-import {boundaryKeys,selectionFacts,inBody,clearanceDisplay} from "./inspection.js";
+import {boundaryKeys,selectionFacts,inBody,clearanceDisplay,matchingBoreKeys} from "./inspection.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
 const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","recess"];
@@ -276,6 +276,7 @@ function ui(){
   for(const k of ["open","demo","sample"])$(k).disabled=b;
   for(const k of ["save","frame","all","edge-list","stl","detail","body-filter","view-direction"])$(k).disabled=b||!m;
   $("export-body").disabled=b||!m||state.bodyKey===null||!!state.preview||!!state.section;
+  $("matching-bores").disabled=b||!m||!!state.preview||!!state.section||state.target!=="edge"||n!==1||matchingBoreKeys(m,[...state.chosen][0],state.bodyKey).length<2;
   $("clear").disabled=b||!n;$("face-view").disabled=b||!faceViewNormal();
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
@@ -511,6 +512,14 @@ $("body-filter").onchange=()=>{
 };
 $("edge-list").onchange=()=>{clearChainDiagnostics();state.chosen=new Set([...$("edge-list").selectedOptions].map(o=>+o.value));refresh();};
 $("all").onclick=()=>{clearChainDiagnostics();state.chosen=new Set(collection().map(g=>g.key));refresh();};
+$("matching-bores").onclick=()=>{
+  if(state.busy||state.preview||state.section||state.target!=="edge"||state.chosen.size!==1)return;
+  const keys=matchingBoreKeys(state.model,[...state.chosen][0],state.bodyKey);
+  if(keys.length<2)return;
+  clearChainDiagnostics();state.chosen=new Set(keys);refresh();
+  say(keys.length+" matching bore openings selected on the same CAD face."+
+    (keys.length>16?" Deselect to 16 or fewer before batch bore finishing.":" Review selection, then preview your finish."));
+};
 $("clear").onclick=()=>{clearChainDiagnostics();state.chosen.clear();refresh();};
 $("extend").onclick=()=>{const results=[...state.chosen].map(chain);for(const r of results)for(const edge of r.keys)state.chosen.add(edge);describeChains(results);refresh();say("Selection extended to "+state.chosen.size+" CAD "+(state.target==="vertex"?"vertices.":"edges."));};
 for(const m of modes)$(m).onclick=()=>{
