@@ -198,3 +198,5 @@ verified. This is an actual solid edit, not a slicer compensation, thread,
 or surface coating. New drilling and previously stepped holes remain
 unsupported. The operations use native analytic CAD booleans and preserve
 unselected solids.
+
+**Shallow blind bore** uses an absolute smaller positive final depth (mm) and retains the native circular diameter and flat floor. It adds precisely the formerly empty bottom interval, not a mesh fill. Select one or more matching straight flat-bottom blind openings of one solid, preview the added volume, then Apply once. Through bores, blocked fills, nested or connected assemblies and non-reducing depths are refused atomically. The resulting native bore can be finished further.

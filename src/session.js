@@ -539,6 +539,14 @@ export async function createStepSession(wasm){
   // series of committed repairs. All plans reference the original revision.
   function borePlan(d,e){
     const r=e.radius,axis=e.bore.axis,c=e.center;
+    if(d.mode==="shallow"){
+      if(e.bore.kind!=="blind")throw Error("Shallowing requires a straight flat-bottom blind bore, not a through-hole.");
+      const depth=d.size;
+      if(!Number.isFinite(depth)||depth<=1e-6||depth>=e.bore.depth-1e-6)throw Error("Final depth must be positive and smaller than the original blind bore depth.");
+      const expected=Math.PI*r*r*(e.bore.depth-depth);
+      if(!Number.isFinite(expected)||expected<=0)throw Error("Filled bore volume must be finite and positive.");
+      return {r,R:r,axis,c,depth,cylindricalDepth:0,expected,boreDepth:e.bore.depth,kind:"blind"};
+    }
     if(d.mode==="deepen"){
       if(e.bore.kind!=="blind")throw Error("Deepening requires a straight flat-bottom blind bore, not a through-hole.");
       const depth=d.size;
@@ -577,9 +585,9 @@ export async function createStepSession(wasm){
     const {r,R,axis,c,depth,cylindricalDepth}=plan;
     const circle=(x,radius,h)=>x.kind==="CIRCLE"&&Math.abs(x.radius-radius)<1e-6&&x.center&&norm(sub(x.center,c.map((v,i)=>v+h*axis[i])))<1e-6;
     if(!m.edges.some(x=>x.closed&&circle(x,R,0)))throw Error("Requested analytic lip could not be verified.");
-    if(d.mode==="ream"||d.mode==="deepen"||d.mode==="reduce"){
+    if(["ream","deepen","reduce","shallow"].includes(d.mode)){
       const lip=m.edges.find(x=>x.closed&&circle(x,R,0)&&x.bore?.kind===plan.kind&&Math.abs(x.bore.depth-depth)<1e-6);
-      if(!lip||!m.edges.some(x=>x.closed&&circle(x,R,depth)))throw Error(d.mode==="deepen"?"Requested deeper cylindrical bore and flat blind floor could not be verified.":d.mode==="reduce"?"Requested straight reduced bore and original termination could not be verified.":"Requested straight enlarged bore and original termination could not be verified.");
+      if(!lip||!m.edges.some(x=>x.closed&&circle(x,R,depth)))throw Error(d.mode==="shallow"?"Requested shallower cylindrical bore and flat blind floor could not be verified.":d.mode==="deepen"?"Requested deeper cylindrical bore and flat blind floor could not be verified.":d.mode==="reduce"?"Requested straight reduced bore and original termination could not be verified.":"Requested straight enlarged bore and original termination could not be verified.");
     }
     if(d.mode==="counterseat"){
       // OCCT may split the lower circle at the independent cone/cylinder seams.
@@ -619,7 +627,7 @@ export async function createStepSession(wasm){
       tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(cutter.wrapped);
       cut=add?new oc.BRepAlgoAPI_Fuse():new oc.BRepAlgoAPI_Cut();cut.SetArguments(args);cut.SetTools(tools);
       cut.SetNonDestructive(true);cut.SetToFillHistory(false);cut.Build();
-      if(!cut.IsDone()||cut.HasErrors())throw Error(add?"Native bore reduction fuse failed.":"Native blind bore cut failed.");
+      if(!cut.IsDone()||cut.HasErrors())throw Error(add?"Native bore fill fuse failed.":"Native blind bore cut failed.");
       raw=castAndDelete(cut.Shape());validate(raw);assertUntouchedBodies(raw,scope,true);
       // Global same-domain normalization can rewrite an entirely unrelated
       // imported solid. Identify the one changed solid by retained native
@@ -656,7 +664,7 @@ export async function createStepSession(wasm){
     if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Bore is outside the chosen body scope.");
     if(openings.some(e=>Math.abs(e.radius-openings[0].radius)>1e-6))
       throw Error("Batch bore openings must have the same original diameter.");
-    if(["deepen","reduce"].includes(d.mode)&&(!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1))
+    if(["deepen","reduce","shallow"].includes(d.mode)&&(!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1))
       throw Error("Bore editing supports one solid or a flat compound with unambiguous solid identities, not nested or connected assemblies.");
     const plans=openings.map(e=>borePlan(d,e));
     // Opposite ends of the same straight through-hole are intentionally not
@@ -672,7 +680,7 @@ export async function createStepSession(wasm){
       // Use sequential native booleans on an isolated candidate, never on
       // the committed shape. Per-step volume catches unintended overlap,
       // interference or exterior wall breaches even in late members.
-      for(const {r,R,axis,c,depth,cylindricalDepth,expected} of plans){
+      for(const {r,R,axis,c,depth,cylindricalDepth,expected,boreDepth} of plans){
         const point=(h,rr,side)=>c.map((x,i)=>x+h*axis[i]+rr*side[i]);
         let cutter,candidate,profile,outer,inner;
         try{
@@ -683,6 +691,11 @@ export async function createStepSession(wasm){
             outer=makeCylinder(r,depth,c,axis);
             inner=makeCylinder(R,depth,c,axis);
             cutter=outer.cut(inner);validate(cutter);
+          }else if(d.mode==="shallow"){
+            // Occupy only the exact formerly empty blind-bore floor interval.
+            // A native fuse must retain the original body count, unrelated
+            // bodies and the requested remaining analytic circular blind shaft.
+            cutter=makeCylinder(r,boreDepth-depth,c.map((v,i)=>v+depth*axis[i]),axis);
           }else if(["counterbore","ream","deepen"].includes(d.mode))cutter=makeCylinder(R,depth,c,axis);
           else{
             const ref=Math.abs(axis[0])<.9?[1,0,0]:[0,1,0],crossed=cross(axis,ref),side=crossed.map(x=>x/norm(crossed));
@@ -691,11 +704,11 @@ export async function createStepSession(wasm){
                 point(depth,r,side),point(depth,0,side)]);
             cutter=revolution(profile,c,axis,360);
           }
-          candidate=["deepen","reduce"].includes(d.mode)?nonDestructiveBoreBoolean(stock,cutter,scope,d.mode==="reduce"):stock.cut(cutter);
+          candidate=["deepen","reduce","shallow"].includes(d.mode)?nonDestructiveBoreBoolean(stock,cutter,scope,["reduce","shallow"].includes(d.mode)):stock.cut(cutter);
           validate(candidate);assertUntouchedBodies(candidate,scope,true);
-          const delta=Math.abs(measureVolume(candidate))-Math.abs(measureVolume(stock)),changed=d.mode==="reduce"?delta:-delta;
+          const delta=Math.abs(measureVolume(candidate))-Math.abs(measureVolume(stock)),changed=["reduce","shallow"].includes(d.mode)?delta:-delta;
           if(!Number.isFinite(changed)||Math.abs(changed-expected)>Math.max(1e-6,expected*1e-5))
-            throw Error(d.mode==="reduce"?"Bore fill intersects existing material, another body or prior fill.":"Finish intersects another void or exterior wall, or a previously selected finish.");
+            throw Error(["reduce","shallow"].includes(d.mode)?"Bore fill intersects existing material, another body or prior fill.":"Finish intersects another void or exterior wall, or a previously selected finish.");
           if(stock!==shape)stock.delete();
           stock=candidate;candidate=null;
         }finally{profile?.delete();cutter?.delete();candidate?.delete();outer?.delete();inner?.delete();}
@@ -1084,8 +1097,8 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","reduce","deepen","recess"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(d.mode==="deepen"?"final blind depth.":d.mode==="recess"?"border width.":d.mode==="reduce"?"final bore diameter.":"outside diameter."));
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":d.mode==="recess"?"border width.":d.mode==="reduce"?"final bore diameter.":"outside diameter."));
         const {s,m,depth}=d.mode==="recess"?recessEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};

@@ -258,6 +258,8 @@ All members must qualify before committing one history transaction; a
 parameter-only preset records size without topology keys. The resulting
 straight bore remains usable for a subsequent ordinary finish.
 
+`shallow` accepts recognized straight flat-bottom blind-bore openings and uses `size` as the absolute positive final depth, strictly smaller than every selected original depth. It fills the exact cylindrical bottom interval using a native non-destructive fuse and checks volume, remaining analytic bore, unselected solids and unchanged body connectivity. Through bores, blocked fills, invalid depths and ambiguous/nested assemblies are refused atomically.
+
 `deepen` accepts only recognized straight flat-bottom blind-bore openings.
 Its `size` is the **absolute final depth** measured from the original rim
 along its native inward axis, not an additional increment or a diameter.
