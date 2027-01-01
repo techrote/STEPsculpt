@@ -7,11 +7,13 @@ import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 import {LineMaterial} from "three/addons/lines/LineMaterial.js";
 import {traceChainDetailed,traceVertexChainDetailed} from "./chains.js";
 import {boundaryKeys,selectionFacts,inBody,clearanceDisplay,matchingBoreKeys} from "./inspection.js";
+import {capturePreset,parsePreset,serializePreset,addPreset,maxPresetBytes} from "./presets.js";
 const $=id=>document.getElementById(id), view=$("view");
 const originalApp="<!doctype html>\n"+document.documentElement.outerHTML;
 const modes=["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","recess"];
 const boreMode=m=>["countersink","counterbore","counterseat","ream"].includes(m);
 const state={model:null,chosen:new Set(),target:"edge",bodyKey:null,mode:"chamfer",busy:false,worker:null,id:0,pending:new Map(),name:""};
+const presetBank=new Map();
 function say(s,bad=false){$("status").textContent=s;$("status").toggleAttribute("data-error",bad);}
 let renderer;
 try {renderer=new T.WebGLRenderer({antialias:true});}catch(e){say("This browser cannot start WebGL 2.",true);throw e;}
@@ -310,6 +312,11 @@ function ui(){
   $("section-axis").querySelector('option[value="face"]').disabled=!sectionReference();
   for(const k of ["select-edge","select-vertex","select-face"])$(k).disabled=b||sliced;
   if(sliced)for(const k of ["edge-list","all","clear","extend","body-filter","apply","preview","clearance","clearance-pin","clearance-unpin","outer-boundary","inner-boundary","patch-boundary","face-view"])$(k).disabled=true;
+  const presetBlocked=b||!!state.preview||sliced;
+  $("preset-save").disabled=presetBlocked||!m;
+  $("preset-import").disabled=presetBlocked;
+  for(const k of ["preset-stage","preset-export","preset-delete"])$(k).disabled=presetBlocked||!presetBank.has($("preset-list").value);
+  $("preset-list").disabled=presetBlocked||!presetBank.size;
   $("count").textContent=n+" selected";
   for(const o of $("edge-list").options)o.selected=state.chosen.has(+o.value);
 }
@@ -583,6 +590,57 @@ $("clearance").onclick=()=>act("Measuring native clearance…",async()=>{
 });
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
   angle:Number($(["countersink","counterseat"].includes(state.mode)?"bore-angle":"angle").value),depth:Number($("bore-depth").value),side:Number($("side").value),clamp:!boreMode(state.mode)&&state.mode!=="recess"&&$("clamp").checked};}
+// Preset operations only stage UI parameters; deliberate current topology
+// selection and native preview/apply remain separate user actions.
+function refreshPresets(name=""){
+  $("preset-list").replaceChildren(new Option("Choose saved preset",""),...[...presetBank.values()].map(p=>new Option(p.name,p.name)));
+  $("preset-list").value=name;
+  ui();
+}
+function presetAction(fn){
+  if(state.busy||state.preview||state.section)return;
+  try{fn();}catch(e){say(e.message,true);}
+}
+$("preset-list").onchange=ui;
+$("preset-save").onclick=()=>presetAction(()=>{
+  if(!state.model)return;
+  const p=addPreset(presetBank,capturePreset($("preset-name").value,state.target,state.mode,editData()));
+  $("preset-name").value="";
+  refreshPresets(p.name);say("Preset saved: "+p.name+". Solid unchanged.");
+});
+$("preset-stage").onclick=()=>presetAction(()=>{
+  const p=presetBank.get($("preset-list").value);if(!p)return;
+  state.measureRef=null;
+  $("select-"+p.target).click();$(p.mode).click();
+  const v=p.params;
+  // Reset irrelevant controls too, so the session never receives a hidden
+  // malformed value left over from a different operation.
+  $("size").value=v.size;$("radius").value=v.radius??.2;
+  $("angle").value=!boreMode(p.mode)?v.angle??45:45;
+  $("bore-angle").value=boreMode(p.mode)?v.angle??90:90;
+  $("bore-depth").value=v.depth??1;$("side").value=v.side??0;
+  $("clamp").checked=v.clamp??false;
+  refresh();say("Preset staged: "+p.name+". Select fresh CAD geometry, then preview or apply.");
+});
+$("preset-delete").onclick=()=>presetAction(()=>{
+  const name=$("preset-list").value;
+  if(presetBank.delete(name)){refreshPresets();say("Preset removed from this session. Solid unchanged.");}
+});
+$("preset-export").onclick=()=>presetAction(()=>{
+  const p=presetBank.get($("preset-list").value);if(!p)return;
+  download(new Blob([serializePreset(p)],{type:"application/json"}),"stepsculpt-finish.json");
+  say("Exported finish preset. No CAD geometry or selection included.");
+});
+$("preset-import").onclick=()=>presetAction(()=>$("preset-file").click());
+$("preset-file").onchange=async()=>{
+  const file=$("preset-file").files[0];$("preset-file").value="";
+  if(!file||state.busy||state.preview||state.section)return;
+  if(file.size>maxPresetBytes){say("Finish preset is too large.",true);return;}
+  await act("Reading finish preset…",async()=>{
+    const p=addPreset(presetBank,parsePreset(await file.text()));
+    refreshPresets(p.name);say("Imported finish preset: "+p.name+". Use Stage to load parameters.");
+  });
+};
 for(const k of ["crease","turn","limit","reach","both","branch"])$(k).oninput=()=>{
   clearChainDiagnostics();hover.userData.key=null;geometry(hover,new Float32Array());
 };
