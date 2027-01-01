@@ -741,3 +741,38 @@ versus Linux metadata discrepancy. Two independent exact local builds
 were byte-identical, 10,914,497 bytes, SHA256 `ebfdd6591a2e07ebd11443892044a1075d46e5dfc79f12f29c1814603c8fad8a`.
 Actual cross-OS build equality has not been independently tested; no
 dependency/kernel/license change or unrelated project alteration.
+
+
+### 2027-01-01 - mixed native topology clearance
+
+Exact parent 289b4a00acb884fe3de2a50c71fdb304e1ab113d. For practical
+enclosure fit, take a native trimmed vertex, edge or face as the first
+reference, then compare it with any different or same entity kind.
+Previously two same-kind selections were required. Each endpoint resolves
+in its own CAD topology collection, not the viewport mesh. The new
+revision-scoped Pin first / Unpin controls retain the first reference while
+switching target kind or selecting another endpoint. Duplicate, unknown,
+stale, ambiguous dual syntax and out-of-scope requests fail without a
+history event. Remesh, document replacement, undo/redo and body-scope
+changes discard the reference. Native extrema returns ordered points and
+the existing purple witness; no approximate supporting-plane measurement.
+
+Actual locked OCCT WASM: 30 native mixed assertions plus 27 retained
+same-kind clearance assertions passed. Two disjoint synthetic boxes:
+vertex-to-face finite distance sqrt(14) mm (3.7416574 mm in display;
+not supporting-plane gap of 3 mm), vertex-to-edge 4 mm, edge-to-face
+3 mm. Reversed ordered endpoints, contact/scope guards, valid queued
+reference copy, stale remesh, no history and exact exported STEP body
+count/volume tested.
+
+Actual offline DevRig Chrome 159.0.8154.113 headless software rendering
+with Playwright Core 1.66.1: ordinary Pin first, target change, selection
+and Measure clearance produced the three exact displayed results;
+scope/model replacement discarded pin and witness, metrics/history
+unchanged, zero HTTP requests and page errors. No foreground manual
+play or hardware GPU performance claim. Two exact deterministic builds:
+10,916,283 bytes, SHA256
+87e7e9481fa52f672f2e890d4b3cbc89ded1233c872358493a80148fa1d61774.
+No dependency, engine, license or unrelated changes. Next phase: true
+native arbitrary-plane inspection or operation-history replay safeguards,
+rather than repeating this clearance witness.

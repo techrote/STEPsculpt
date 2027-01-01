@@ -194,3 +194,17 @@ border and flat floor on the same resulting body. Curved/multiwire or split-arc 
 oversized borders, unequal/split corner radii, breakthrough and void intersections are refused
 atomically. For rounded rectangles the equal-width inset has radius = original radius − border, which must remain positive. This is a bounded inset pocket, not a general offset,
 shell or arbitrary planar-face operation.
+
+### Mixed topology clearance
+
+The existing same-kind measure request is retained. To measure a trimmed face,
+edge or vertex against a different kind, use execute("measure", {revision,
+refs:[{target:"vertex",key:vertexKey},{target:"face",key:faceKey}]}).
+Each key resolves in its own native entity collection. Both endpoints undergo
+the existing native shape-extrema, exclusive-body, identity and finite witness
+checks; an identical entity, stale revision or unknown key is rejected. The
+receipt's points are ordered by the request, and there is no edit or history
+entry. In the UI select one entity, Pin first, switch selection kind and select
+the second entity, then Measure clearance. Unpin restores two-entity same-kind
+selection; model replacement, remesh, undo/redo and body scope changes clear
+the pinned reference.

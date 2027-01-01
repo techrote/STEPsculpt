@@ -9,7 +9,8 @@ must produce a validated CAD solid and a usable STEP round trip.
   guarded selections and remesh preservation. Second checkpoint: native solid
   membership, exclusive scoped selection and guarded scoped operations,
   explicit branch/tie/parametric seam/closed loop diagnostics.
-  Finite native face/edge pair clearance and orthographic axis/planar
+  Finite native mixed face/edge/vertex pair clearance with a revision-scoped
+  pin-first reference and orthographic axis/planar
   normal views are implemented and browser-qualified. Axis-plane and native selected-planar-face offset section inspection with
   flip/uncapped clipped viewport and native per-body plane intersection area are implemented. Still open: user-defined
   non-face arbitrary plane, section thickness analysis and

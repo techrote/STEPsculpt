@@ -29,7 +29,8 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    supporting-line offset; pairs of circular edges report center spacing and,
    for parallel axes, axial separation, axis offset and coaxiality. These
    are analytic measurements of supporting geometry, not finite-face clearance.
-   Select exactly two faces, edges or vertices and choose **Measure clearance**
+   Select exactly two faces, edges or vertices, or select one entity and
+   **Pin first**, then choose a second entity (any kind). Choose **Measure clearance**
    to query the native minimum distance between the actual trimmed entities,
    with a closest-point pair in model coordinates and a violet witness line,
    endpoint markers and gap label in the viewport. The markers are display-only
@@ -111,6 +112,7 @@ For embedding in a CAD tool, see the [DOM-free session API](API.md).
 - `node tests/section-browser.cjs <playwright-core directory> <Chromium executable>` exercises clipped halves, native contour display, editing guards, export, remesh and restored picking offline.
 - `node tests/section-area.mjs` checks true native per-body sectional area, voids, tangent and coplanar cases, inclined planes, overlapping-body sum, bounded refusal and STEP/history immutability.
 - `node tests/clearance.mjs` checks native trimmed distances, witness coordinates, scope/revision guards, and untouched history/export.
+- `node tests/mixed-clearance.mjs` checks mixed vertex/edge/face extrema, ordered endpoint witnesses, queued-reference copying, refusal and unchanged STEP/history. Set STEP_MIXED_FILE to export the synthetic fixture for tests/mixed-clearance-browser.cjs.
 - `node tests/clearance-display.mjs` checks actual OCCT witness presentation, contact semantics, stale revisions and malformed receipts.
 - `node tests/orthographic-browser.cjs <playwright-core directory> <Chromium executable>` exercises all axis views, physical edge/vertex picking, native chamfer and an inclined planar normal in the offline application.
 - `node tests/clearance-browser.cjs <playwright-core directory> <Chromium executable>` checks native viewport witness, scope, patch perimeter and invalidation in the offline application.

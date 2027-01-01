@@ -236,7 +236,12 @@ function ui(){
   }
   $("face-tools").hidden=!face;
   for(const [k,kind] of [["outer-boundary","outer"],["inner-boundary","inner"],["patch-boundary","patch"]])$(k).disabled=b||!m||!face||!scopedBoundary(kind).length;
-  $("clearance").disabled=b||!m||n!==2||!!state.preview;
+  const pinned=!!state.measureRef&&state.measureRef.revision===m?.revision;
+  const distinct=pinned&&n===1&&!(state.measureRef.target===state.target&&state.chosen.has(state.measureRef.key));
+  $("clearance").disabled=b||!m||!!state.preview||!(pinned?distinct:n===2);
+  $("clearance-pin").disabled=b||!m||n!==1||!!state.preview;
+  $("clearance-unpin").disabled=b||!pinned;
+  $("clearance-reference").textContent=pinned?"First: "+state.measureRef.target+" "+state.measureRef.key+"; select one second entity.":"Select two of one kind, or pin one then choose another kind.";
   $("selection-facts").textContent=selectionFacts(m,state.chosen,state.target).join(" · ");
   $("mode-help").hidden=face&&state.mode!=="recess";
   $("preview").textContent=state.preview?"Cancel preview":"Preview";
@@ -247,7 +252,7 @@ function ui(){
   $("section-use-face").disabled=b||sliced||!selectedSectionFace();
   $("section-axis").querySelector('option[value="face"]').disabled=!sectionReference();
   for(const k of ["select-edge","select-vertex","select-face"])$(k).disabled=b||sliced;
-  if(sliced)for(const k of ["edge-list","all","clear","extend","body-filter","apply","preview","clearance","outer-boundary","inner-boundary","patch-boundary","face-view"])$(k).disabled=true;
+  if(sliced)for(const k of ["edge-list","all","clear","extend","body-filter","apply","preview","clearance","clearance-pin","clearance-unpin","outer-boundary","inner-boundary","patch-boundary","face-view"])$(k).disabled=true;
   $("count").textContent=n+" selected";
   for(const o of $("edge-list").options)o.selected=state.chosen.has(+o.value);
 }
@@ -314,7 +319,7 @@ function refresh(){
   ui();
 }
 function display(m,reframe=false){
-  clearSection();clearSectionReference();unpreview();state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);sectionOffset();
+  clearSection();clearSectionReference();unpreview();state.measureRef=null;state.model=m;state.bodyKey=null;state.chosen.clear();drawModel(m);sectionOffset();
   clearChainDiagnostics();updateBodySelector();relist();
   $("metrics").textContent=m.edges.length+" CAD edges · "+m.volume.toLocaleString(undefined,{maximumFractionDigits:4})+" mm³ · "+m.bodies.length+(m.bodies.length===1?" body":" bodies");
   solid.geometry.computeBoundingBox();const s=solid.geometry.boundingBox.getSize(new T.Vector3()).toArray();
@@ -406,7 +411,7 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      clearClearance();state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      clearClearance();state.measureRef=null;state.model=null;state.preview=false;state.bodyKey=null;state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
       faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
@@ -443,7 +448,7 @@ view.addEventListener("dragleave",()=>view.classList.remove("drag"));
 view.addEventListener("drop",e=>{e.preventDefault();view.classList.remove("drag");load(e.dataTransfer.files[0]);});
 $("body-filter").onchange=()=>{
   if(!state.model||state.busy)return;
-  unpreview();state.bodyKey=$("body-filter").value?Number($("body-filter").value):null;
+  unpreview();state.measureRef=null;state.bodyKey=$("body-filter").value?Number($("body-filter").value):null;
   state.chosen.clear();clearChainDiagnostics();updateBodySelector();relist();
   hover.userData.key=null;geometry(hover,new Float32Array());refresh();
   say(state.bodyKey===null?"Global selection scope.":"Selecting exclusive topology of Body "+state.bodyKey+". All bodies remain visible.");
@@ -494,9 +499,17 @@ $("section-run").onclick=()=>act("Computing native section…",async()=>{
   state.chosen.clear();clearChainDiagnostics();refresh();
   showSection(receipt);say("Native section ready. Inspection only; solid unchanged.");
 });
+$("clearance-pin").onclick=()=>{
+  if(!state.model||state.chosen.size!==1||state.preview||state.section)return;
+  state.measureRef={revision:state.model.revision,target:state.target,key:[...state.chosen][0]};
+  clearClearance();ui();
+  say("First reference pinned. Choose a second CAD entity.");
+};
+$("clearance-unpin").onclick=()=>{state.measureRef=null;clearClearance();ui();};
 $("clearance").onclick=()=>act("Measuring native clearance…",async()=>{
   clearClearance();
-  const receipt=await send("measure",{revision:state.model.revision,target:state.target,keys:[...state.chosen],...(state.bodyKey===null?{}:{bodyKey:state.bodyKey})});
+  const refs=state.measureRef?[{target:state.measureRef.target,key:state.measureRef.key},{target:state.target,key:[...state.chosen][0]}]:undefined;
+  const receipt=await send("measure",{revision:state.model.revision,...(refs?{refs}:{target:state.target,keys:[...state.chosen]}),...(state.bodyKey===null?{}:{bodyKey:state.bodyKey})});
   showClearance(receipt);
   say("Native clearance measured. Solid unchanged.");
 });

@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from "node:assert/strict";
+import {readFile,writeFile} from "node:fs/promises";
+import {createRequire} from "node:module";
+import {makeBox,makeCompound} from "replicad";
+import {createStepSession} from "../src/session.js";
+const require=createRequire(import.meta.url);
+const c=await createStepSession(await readFile(require.resolve("replicad-opencascadejs/wasm")));
+let checks=0;
+const eq=(a,b)=>{assert.equal(a,b);checks++};
+const near=(a,b)=>{assert.ok(Math.abs(a-b)<1e-6,a+" != "+b);checks++};
+const reject=async(r,re)=>{await assert.rejects(c.execute("measure",r),re);checks++};
+try{
+  const a=makeBox([0,0,0],[4,4,4]),b=makeBox([7,1,2],[11,5,6]),compound=makeCompound([a,b]);
+  const file=await compound.blobSTEP();a.delete();b.delete();compound.delete();
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  if(process.env.STEP_MIXED_FILE)await writeFile(process.env.STEP_MIXED_FILE,bytes);
+  const m=(await c.execute("open",{file:bytes})).model;
+  const v=m.vertices.find(v=>v.point.join(",")==="4,0,0");
+  const f=m.faces.find(f=>f.normal?.[0]<-.99&&Math.abs(f.planeOrigin?.[0]-7)<1e-6);
+  const e=m.edges.find(e=>e.tips?.length===2&&e.tips.every(t=>t.point[0]===4&&t.point[2]===4));
+  assert(v&&f&&e);checks++;
+  const ref=(target,g)=>({target,key:g.key});
+  const req=(p,q)=>({revision:m.revision,refs:[p,q]});
+  const vf=req(ref("vertex",v),ref("face",f)),ef=req(ref("edge",e),ref("face",f));
+  const r=await c.execute("measure",vf);near(r.distance,Math.sqrt(14));
+  r.points[0].forEach((x,i)=>near(x,v.point[i]));
+  r.points[1].forEach((x,i)=>near(x,[7,1,2][i]));eq(r.revision,m.revision);
+  const rev=await c.execute("measure",req(vf.refs[1],vf.refs[0]));near(rev.distance,r.distance);
+  rev.points[1].forEach((x,i)=>near(x,v.point[i]));
+  near((await c.execute("measure",ef)).distance,3);
+  near((await c.execute("measure",req(ref("vertex",v),ref("edge",e)))).distance,4);
+  await reject({...vf,bodyKey:v.bodyKeys[0]},/exclusive/);
+  await reject(req(ref("vertex",v),ref("vertex",v)),/distinct/);
+  await reject(req(ref("vertex",v),{target:"body",key:1}),/distinct/);
+  await reject(req(ref("vertex",v),{target:"face",key:999999}),/unknown/);
+  await reject({...vf,revision:null},/stale/);
+  await reject({...vf,target:"vertex",keys:[v.key,v.key]},/not both/);
+  const mutable=req(ref("vertex",v),ref("face",f));const queued=c.execute("measure",mutable);mutable.refs[0].key=9999;near((await queued).distance,Math.sqrt(14));
+  eq((await c.execute("undo")).model,undefined);eq((await c.execute("redo")).model,undefined);
+  const re=(await c.execute("remesh",{tolerance:.15})).model;near(re.volume,m.volume);
+  await reject(vf,/stale/);eq(re.undo,0);eq(re.redo,0);
+  const exp=(await c.execute("export")).file;
+  const reopened=(await c.execute("open",{file:await exp.arrayBuffer()})).model;near(reopened.volume,m.volume);eq(reopened.bodies.length,2);
+  console.log("Native mixed topology clearance: "+checks+" checks passed");
+}finally{await c.dispose()}

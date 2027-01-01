@@ -54,10 +54,11 @@ export interface Model {
   undo: number;
   redo: number;
 }
+export interface ClearanceReference {target:"edge"|"face"|"vertex";key:number}
 export interface StepSession {
   execute(command:"open", data:{file:ArrayBuffer|Uint8Array}):Promise<{model:Model}>;
   execute(command:"demo"|"sample"):Promise<{model:Model}>;
-  execute(command:"measure",data:{revision:number;target:"edge"|"face"|"vertex";keys:readonly number[];bodyKey?:number}):Promise<{revision:number;distance:number;points:[[number,number,number],[number,number,number]];solutions:number}>;
+  execute(command:"measure",data:{revision:number;bodyKey?:number}&({target:"edge"|"face"|"vertex";keys:readonly number[];refs?:never}|{refs:readonly [ClearanceReference,ClearanceReference];target?:never;keys?:never})):Promise<{revision:number;distance:number;points:[[number,number,number],[number,number,number]];solutions:number}>;
   /** Read-only native plane intersection. Curve lengths are native; segments are display-only approximations. */
   execute(command:"section",data:{revision:number;offset:number}&({axis:"x"|"y"|"z";faceKey?:never}|{axis:"face";faceKey:number})):Promise<{revision:number;axis:"x"|"y"|"z"|"face";offset:number;normal:[number,number,number];coordinate:number;faceKey?:number;edges:{kind:string;length:number}[];length:number;segments:Float32Array;region:{status:"measured";total:number;parts:{bodyKey:number;area:number;faces:number}[]}|{status:"unavailable";reason:string}}>;
   execute(command:"export"):Promise<{file:Blob}>;

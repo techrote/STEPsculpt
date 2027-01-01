@@ -604,18 +604,24 @@ export async function createStepSession(wasm){
   // Native extrema on trimmed topology, independent of the display mesh.
   function clearance(d){
     if(d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-    if(!["face","edge","vertex"].includes(d.target)||!Array.isArray(d.keys)||d.keys.length!==2||d.keys[0]===d.keys[1])
-      throw Error("Select two distinct CAD entities of the same kind.");
-    const entities=d.keys.map(k=>d.target==="face"?faceInfoByKey.get(k):d.target==="vertex"?verts.get(k):edgeInfo.get(ids.get(k)));
+    if(d.refs!==undefined&&(d.target!==undefined||d.keys?.length))
+      throw Error("Use either mixed references or a same-kind selection, not both.");
+    const kinds=["face","edge","vertex"];
+    const refs=d.refs!==undefined?d.refs:Array.isArray(d.keys)?d.keys.map(key=>({target:d.target,key})):[];
+    if(!Array.isArray(refs)||refs.length!==2||refs.some(r=>!r||!kinds.includes(r.target)||!Number.isInteger(r.key))||
+       refs[0].target===refs[1].target&&refs[0].key===refs[1].key)
+      throw Error("Select two distinct CAD entities.");
+    const entities=refs.map(({target,key:k})=>target==="face"?faceInfoByKey.get(k):target==="vertex"?verts.get(k):edgeInfo.get(ids.get(k)));
     if(entities.some(e=>!e))throw Error("Selection contains an unknown CAD key.");
     if(d.bodyKey!==undefined&&(!bodies.some(b=>b.key===d.bodyKey)||entities.some(e=>e.bodyKeys.length!==1||e.bodyKeys[0]!==d.bodyKey)))
       throw Error("Selection is not exclusive to the chosen body.");
-    const wanted=entities.map(e=>d.target==="face"?e.faceId:d.target==="vertex"?e.id:e.edgeId);
-    if(wanted[0]===wanted[1])throw Error("Select distinct native topology.");
+    const wanted=entities.map((e,i)=>refs[i].target==="face"?e.faceId:refs[i].target==="vertex"?e.id:e.edgeId);
+    if(refs[0].target===refs[1].target&&wanted[0]===wanted[1])throw Error("Select distinct native topology.");
     const found=[null,null];let tool;
     try{
-      for(const item of iterTopo(shape.wrapped,d.target)){
-        const i=wanted.indexOf(hash(item));
+      for(const target of new Set(refs.map(r=>r.target)))for(const item of iterTopo(shape.wrapped,target)){
+        const id=hash(item);
+        const i=refs.findIndex((r,j)=>r.target===target&&wanted[j]===id);
         if(i<0)item.delete();
         else if(found[i]){item.delete();throw Error("Ambiguous native topology identity.");}
         else found[i]=item;
@@ -833,7 +839,8 @@ export async function createStepSession(wasm){
         if(data.file.byteLength>32*1024*1024)return Promise.reject(Error("Supply STEP bytes up to 32 MiB."));
         data={...data,file:new Uint8Array(data.file instanceof ArrayBuffer?new Uint8Array(data.file):data.file)};
       }
-      if(op==="measure")data={...data,keys:Array.isArray(data.keys)?[...data.keys]:[]};
+      if(op==="measure")data={...data,keys:Array.isArray(data.keys)?[...data.keys]:[],
+        ...(data.refs===undefined?{}:{refs:Array.isArray(data.refs)?data.refs.map(r=>r&&{target:r.target,key:r.key}):null})};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{
         const result=await run(op,data);
