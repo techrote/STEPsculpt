@@ -721,27 +721,60 @@ export async function createStepSession(wasm){
   }
   function drillEdit(d){
     if(d.target!=="face"||d.edges.length!==1||d.revision!==revision)
-      throw Error("Select one current native planar face for a centered blind bore.");
+      throw Error("Select one current native planar face for a centered bore.");
     const f=recessInfo.get(d.edges[0]),r=f?.recess,c=f?.circularRecess,rr=f?.roundedRecess;
     if(!f||(!r&&!c&&!rr)||f.bodyKeys.length!==1)
       throw Error("Choose a hole-free rectangular, circular or equal-radius rounded-rectangle face.");
     const scope=bodies.find(b=>b.key===f.bodyKeys[0]);
     if(!scope||(d.bodyKey!==undefined&&d.bodyKey!==scope.key)||!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1)
       throw Error("Drilling requires an exclusive native face in one solid or a flat compound.");
-    const center=(r??c??rr).center,radius=d.size/2,depth=d.depth,axis=f.normal.map(x=>-x);
+    const center=(r??c??rr).center,radius=d.size/2,axis=f.normal.map(x=>-x);
+    const through=d.mode==="throughdrill";
+    let depth=d.depth;
+    if(through){
+      // Derive the thickness from an actual native center-line common, not
+      // the display mesh or bounding box. Do not span a hidden air interval.
+      const material=thickness({revision,origin:center,direction:axis}).parts.find(x=>x.bodyKey===scope.key);
+      const interval=material?.intervals?.[0];
+      if(material?.intervals.length!==1||!interval||Math.abs(interval.start)>1e-6||interval.end<=1e-6)
+        throw Error("Through bore requires one uninterrupted native material interval from the selected face.");
+      depth=interval.end;
+    }
     const limit=c?c.radius:Math.min((r??rr).width,(r??rr).height)/2;
     if(!Number.isFinite(radius)||radius<=1e-6||radius>=limit-1e-6||!Number.isFinite(depth)||depth<=1e-6)
       throw Error("Bore diameter must leave a positive face border, and depth must be positive.");
     let cutter,candidate;
     try{
       cutter=makeCylinder(radius,depth,center,axis);validate(cutter);
+      if(through){
+        // A drill ending against, or touching, another solid is not an
+        // isolated open passage. Require native clearance even at zero volume.
+        const solids=[...iterTopo(shape.wrapped,"solid")];
+        try{
+          for(const other of solids)if(hash(other)!==scope.id){
+            const dist=new oc.BRepExtrema_DistShapeShape();
+            try{
+              dist.LoadS1(cutter.wrapped);dist.LoadS2(other);
+              if(!dist.Perform()||!dist.IsDone()||dist.NbSolution()<1||!Number.isFinite(dist.Value())||dist.Value()<=1e-6)
+                throw Error("Through bore touches another body or its native clearance is unverified.");
+            }finally{dist.delete();}
+          }
+        }finally{solids.forEach(x=>x.delete());}
+      }
       candidate=nonDestructiveBoreBoolean(shape,cutter,scope);validate(candidate);assertUntouchedBodies(candidate,scope,true);
       const m=read(candidate),expected=Math.PI*radius*radius*depth;
       if(m.bodies.length!==bodies.length||Math.abs(committedVolume-m.volume-expected)>Math.max(1e-6,expected*1e-5))
         throw Error("Drill intersects a void, another body or exterior wall.");
       const lip=m.edges.find(e=>e.kind==="CIRCLE"&&e.closed&&e.center&&Math.abs(e.radius-radius)<1e-6&&
-        norm(sub(e.center,center))<1e-6&&e.bore?.kind==="blind"&&Math.abs(e.bore.depth-depth)<1e-6&&dot(e.bore.axis,axis)>.999999);
-      if(!lip)throw Error("Requested native flat-bottom blind bore could not be verified; avoid breakthrough.");
+        norm(sub(e.center,center))<1e-6&&e.bore?.kind===(through?"through":"blind")&&Math.abs(e.bore.depth-depth)<1e-6&&dot(e.bore.axis,axis)>.999999);
+      if(!lip)throw Error(through?"Requested straight through bore and opposite planar exit could not be verified.":"Requested native flat-bottom blind bore could not be verified; avoid breakthrough.");
+      if(through){
+        const exit=center.map((v,i)=>v+depth*axis[i]);
+        if(!m.edges.some(e=>e.kind==="CIRCLE"&&e.closed&&e.center&&Math.abs(e.radius-radius)<1e-6&&
+            norm(sub(e.center,exit))<1e-6&&e.bore?.kind==="through"&&Math.abs(e.bore.depth-depth)<1e-6&&
+            e.bodyKeys.length===1&&e.bodyKeys[0]===lip.bodyKeys[0]&&dot(e.bore.axis,axis)<-.999999))
+          throw Error("Opposite native through bore rim could not be verified.");
+      }
       const result=candidate;candidate=null;return {s:result,m,depth};
     }finally{cutter?.delete();candidate?.delete();}
   }
@@ -1261,9 +1294,9 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
-        const {s,m,depth}=d.mode==="recess"?recessEdit(d):d.mode==="drill"?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill","throughdrill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
+        const {s,m,depth}=d.mode==="recess"?recessEdit(d):["drill","throughdrill"].includes(d.mode)?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }

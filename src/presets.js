@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Portable finishing parameters only. No revision, body, topology keys,
 // executable expressions or replay: import and staging cannot issue CAD edits.
-const modes=new Set(["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","reduce","deepen","shallow","recess","drill","pad"]);
+const modes=new Set(["chamfer","fillet","chamfillet","flatillet","countersink","counterbore","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill"]);
 const bores=new Set(["countersink","counterbore","counterseat","ream","reduce","deepen","shallow"]);
 const ordinary=new Set(["chamfer","fillet","chamfillet","flatillet"]);
 export const maxPresets=32,maxPresetBytes=8192;
 function fields(mode,target){
   if(!modes.has(mode)||!["edge","vertex","face"].includes(target)||
-     (bores.has(mode)&&target!=="edge")||(["recess","drill","pad"].includes(mode)&&target!=="face")||
+     (bores.has(mode)&&target!=="edge")||(["recess","drill","pad","throughdrill"].includes(mode)&&target!=="face")||
      (ordinary.has(mode)&&target==="face")||(mode==="flatillet"&&target!=="vertex"))
     throw Error("Preset mode and selection type are incompatible.");
   return ["size",...(["chamfillet","flatillet"].includes(mode)?["radius"]:[]),
