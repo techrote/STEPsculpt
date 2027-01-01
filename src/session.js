@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import init from "replicad-opencascadejs";
 import {setOC,importSTEP,isShape3D,measureVolume,measureArea,makeBox,makeCylinder,iterTopo,castAndDelete,Vertex,Vector,makeSolid,makePolygon,makeLine,makeThreePointArc,assembleWire,makeFace,basicFaceExtrusion,revolution,HASH_CODE_MAX} from "replicad";
+import {rectanglePocketFrame} from "./planar-pocket.js";
 let engine;
 function initialize(wasm){
   if(!engine){
@@ -34,7 +35,8 @@ export async function createStepSession(wasm){
       ...(usesAngle?{angle:request.angle??(mode==="countersink"||mode==="counterseat"?90:45)}:{}),
       ...(usesAngle&&["chamfer","chamfillet"].includes(mode)?{side:request.side??0}:{}),
       ...(depth!==undefined?{usedDepth:depth}:{}),
-      ...(["counterbore","counterseat","recess","drill","pad"].includes(mode)?{requestedDepth:request.depth}:{}),clamp:!!request.clamp};
+      ...(["counterbore","counterseat","recess","drill","pad","rectpocket"].includes(mode)?{requestedDepth:request.depth}:{}),
+      ...(mode==="rectpocket"?{pocketHeight:request.pocketHeight,offsetU:request.offsetU,offsetV:request.offsetV}:{}),clamp:!!request.clamp};
     past.push(shape);pastOps.push(receipt);
     if(past.length>20){past.shift().delete();pastOps.shift();firstStep++;}
     clear(future);futureOps.length=0;
@@ -835,8 +837,18 @@ export async function createStepSession(wasm){
     const f=recessInfo.get(d.edges[0]);
     if(!f)throw Error("Choose a hole-free rectangular, circular, equal-radius rounded-rectangle or strict convex polygonal planar face, not a curved, open, concave or irregular face.");
     const scope=bodies.find(b=>b.key===f.bodyKeys[0]),r=f.recess,c=f.circularRecess,rr=f.roundedRecess,pg=f.polygonRecess,margin=d.size,depth=d.depth;
-    if(d.bodyKey!==undefined&&d.bodyKey!==scope.key)throw Error("Face is outside the chosen body scope.");
-    if(!Number.isFinite(margin)||margin<=1e-6||(!pg&&margin>=(c?c.radius:rr?rr.radius:Math.min(r.width,r.height)/2)-1e-6))
+    if(d.bodyKey!==undefined&&d.bodyKey!==scope?.key)throw Error("Face is outside the chosen body scope.");
+    const placed=d.mode==="rectpocket";
+    let selectedInset;
+    if(placed){
+      if(!r||!scope||f.bodyKeys.length!==1||!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1)
+        throw Error("Placed pocket requires an exclusive hole-free rectangular planar face in one solid or a flat compound.");
+      const frame=rectanglePocketFrame(r,f.normal),w=d.size,h=d.pocketHeight,u=d.offsetU,v=d.offsetV;
+      if(![w,h,u,v].every(Number.isFinite)||w<=1e-6||h<=1e-6||Math.abs(u)+w/2>=frame.width/2-1e-6||Math.abs(v)+h/2>=frame.height/2-1e-6)
+        throw Error("Pocket width, height and signed offsets must leave a positive face border on every side.");
+      selectedInset={...frame,width:w,height:h,center:frame.center.map((x,i)=>x+u*frame.u[i]+v*frame.v[i])};
+    }
+    if(!placed&&(!Number.isFinite(margin)||margin<=1e-6||(!pg&&margin>=(c?c.radius:rr?rr.radius:Math.min(r.width,r.height)/2)-1e-6)))
       throw Error(rr?"Border must be positive and smaller than the original rounded corner radius.":"Border must be positive and leave a nonzero pocket.");
     if(!Number.isFinite(depth)||depth<=1e-6)throw Error("Recess depth must be positive.");
     if(pg){
@@ -902,13 +914,26 @@ export async function createStepSession(wasm){
         const result=candidate;candidate=null;return {s:result,m,depth};
       }finally{profile?.delete();dir?.delete();cutter?.delete();candidate?.delete();}
     }
-    const inset={...r,width:r.width-2*margin,height:r.height-2*margin};
-    const bottom={...inset,center:r.center.map((x,i)=>x-depth*f.normal[i])};
+    const inset=selectedInset??{...r,width:r.width-2*margin,height:r.height-2*margin};
+    const bottom={...inset,center:inset.center.map((x,i)=>x-depth*f.normal[i])};
     let profile,dir,cutter,candidate;
     try{
       profile=makePolygon(corners(inset));dir=new Vector(f.normal.map(x=>-depth*x));
       cutter=basicFaceExtrusion(profile,dir);validate(cutter);
-      candidate=shape.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope);
+      if(placed){
+        const solids=[...iterTopo(shape.wrapped,"solid")];
+        try{
+          for(const other of solids)if(hash(other)!==scope.id){
+            const dist=new oc.BRepExtrema_DistShapeShape();
+            try{
+              dist.LoadS1(cutter.wrapped);dist.LoadS2(other);
+              if(!dist.Perform()||!dist.IsDone()||dist.NbSolution()<1||!Number.isFinite(dist.Value())||dist.Value()<=1e-6)
+                throw Error("Placed pocket touches another body or its native clearance is unverified.");
+            }finally{dist.delete();}
+          }
+        }finally{solids.forEach(x=>x.delete());}
+      }
+      candidate=placed?nonDestructiveBoreBoolean(shape,cutter,scope):shape.cut(cutter);validate(candidate);assertUntouchedBodies(candidate,scope,placed);
       const m=read(candidate),removed=Math.abs(measureVolume(shape))-m.volume,expected=inset.width*inset.height*depth;
       if(m.bodies.length!==bodies.length||Math.abs(removed-expected)>Math.max(1e-6,expected*1e-5))
         throw Error("Recess intersects a void or outside wall, or changes body connectivity.");
@@ -1294,9 +1319,9 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill","throughdrill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
-        const {s,m,depth}=d.mode==="recess"?recessEdit(d):["drill","throughdrill"].includes(d.mode)?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill","rectpocket"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":d.mode==="rectpocket"?"pocket width.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill","throughdrill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
+        const {s,m,depth}=["recess","rectpocket"].includes(d.mode)?recessEdit(d):["drill","throughdrill"].includes(d.mode)?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }

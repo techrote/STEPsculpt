@@ -1,4 +1,4 @@
-export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill" | "pad" | "throughdrill";
+export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill" | "pad" | "throughdrill" | "rectpocket";
 export interface FinishRequest {
   mode: FinishMode;
   target?: "edge" | "vertex" | "face";
@@ -10,6 +10,10 @@ export interface FinishRequest {
   bodyKey?: number;
   /** Ream and reduce use final straight bore diameter; deepen and shallow use absolute final blind depth; other bore modes use outside diameter; recess and pad use retained border; drill and throughdrill use final diameter; other modes use finish size. */
   size: number;
+  /** Placed rectangular pocket: size is U width; pocketHeight is V height. Signed offsets from face center along deterministic U/V. */
+  pocketHeight?:number;
+  offsetU?:number;
+  offsetV?:number;
   /** Counterbore axial depth, Counterseat straight recess depth, inset pocket depth, raised pad height, or centered blind bore depth. Countersink computes depth from included angle; throughdrill measures uninterrupted native thickness and takes no user depth. */
   depth?: number;
   radius?: number;
@@ -43,7 +47,7 @@ export interface OperationReceipt {
   requestedSize:number; usedSize:number; beforeVolume:number; afterVolume:number;
   /** Historical scope key only, valid at original commit; not a reusable reference. */
   bodyKey?:number; requestedRadius?:number; usedRadius?:number; angle?:number; side?:0|1;
-  requestedDepth?:number; usedDepth?:number; clamp:boolean;
+  requestedDepth?:number; usedDepth?:number; pocketHeight?:number; offsetU?:number; offsetV?:number; clamp:boolean;
 }
 export interface FinishingHistory {
   origin:"open"|"demo"|"sample"; firstStep:number; currentStep:number; operations:OperationReceipt[];
