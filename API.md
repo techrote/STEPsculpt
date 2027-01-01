@@ -201,6 +201,16 @@ is rejected. Partial/noncylindrical/non-flat-bottom/previously stepped bores
 are intentionally not recognized, and this is not a thread/fastener
 standard library.
 
+`ream` uses the same revision-guarded batch selection; its `size` is the
+final larger diameter. No axial depth parameter is used: each cutter extends
+exactly to its original through exit or flat-bottom blind floor. Expected
+removed volume is pi * originalDepth * (finalRadius² - originalRadius²).
+The final native cylindrical bore must be recognized again with the same
+termination and depth, with both new analytic rings at their expected centers.
+Mixed-depth batches return no shared `usedDepth`. Any member intersecting a
+wall, neighboring void or overlapping cut rejects the whole batch. The
+result remains eligible for a subsequent ordinary bore finish.
+
 
 ### Native rectangular, circular and rounded-rectangle face recess
 

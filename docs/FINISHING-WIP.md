@@ -814,3 +814,33 @@ No foreground manual/hardware GPU performance claim. Reused locked local
 dependencies through a read-only link, no duplicate engine/package clone.
 Next: explicitly safe reusable finish presets with fresh selection,
 rather than blindly replaying old native shape keys.
+
+## 2027-01-01 02:01 - Full-depth native bore enlargement
+
+Enlarge bore (session mode `ream`) is now a distinct practical tool rather
+than a deeper counterbore. It cuts a larger straight cylinder exactly to
+each recognized bore's original depth, and independently verifies both
+resulting analytic rings and the re-recognized through/flat-bottom blind
+termination. Atomic mixed-depth patterns preserve unrelated solids and
+reject interference; no shrink, guessed topology, new holes or thread
+creation. Mixed depths omit the shared depth receipt rather than reporting
+a misleading common value. The enlarged bore remains eligible for
+counterseat finishing.
+
+45 focused native checks pass, including two 6 mm through bores and one
+3 mm blind bore enlarged from diameter 4 to 6 mm in one edit, exact
+235.619449 mm³ removed, unchanged second solid, retained smaller hole,
+preserved termination, stale/wrong diameter/other body/opposite end and
+wall breach refusal, separately valid overlapping cutters refused together,
+undo/redo, STEP export/reimport, and subsequent counterseat. Retained
+73 batch-bore, 135 bore and 93 history native checks also pass.
+
+Actual offline Chromium 159.0.8154.113 (headless software rendering) used
+the three-bore fixture through the visible Enlarge bore controls, refused
+mixed diameter, previewed exact results without commit, applied one edit,
+restored via undo/redo and downloaded a native STEP file that passed
+independent OCCT reimport, with zero HTTP requests or page errors.
+Screenshot reviewed: three enlarged rims, smaller original rim and
+unchanged spare body visible. Two standalone builds byte-identical:
+10,922,207 bytes, SHA256
+32b0274203bb7d8d57f7e43b2315a6c308957732371a6277bf5069af27d4be21.

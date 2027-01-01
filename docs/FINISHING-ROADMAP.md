@@ -23,7 +23,8 @@ must produce a validated CAD solid and a usable STEP round trip.
 - **C — Practical enclosure finishing.** Analytic bore recognition, face/rim
   selection, countersink/counterbore (native straight through and
   flat-bottom blind bores, actual offline UI qualified), combined stepped
-  finishing (cylindrical recess plus conical seat), atomic matching bolt-pattern
+  finishing (cylindrical recess plus conical seat), full-depth straight bore
+  enlargement preserving through/blind termination (implemented), atomic matching bolt-pattern
   bore finishing, face-local recess and offset, outer seam
   shadow-lines. Native validity, exact dimensions and containment; clearly
   reject unsupported curved/multi-body cases rather than approximating.

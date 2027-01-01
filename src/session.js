@@ -477,6 +477,11 @@ export async function createStepSession(wasm){
   function borePlan(d,e){
     const r=e.radius,R=d.size/2,axis=e.bore.axis,c=e.center;
     if(!(R>r+1e-6))throw Error("Outside diameter must exceed the original bore diameter.");
+    if(d.mode==="ream"){
+      const depth=e.bore.depth,expected=Math.PI*depth*(R*R-r*r);
+      if(!Number.isFinite(expected)||expected<=0)throw Error("Reamed bore volume must be finite and positive.");
+      return {r,R,axis,c,depth,cylindricalDepth:0,expected,boreDepth:depth,kind:e.bore.kind};
+    }
     const angle=d.angle??90;
     if(d.mode!=="counterbore"&&(!Number.isFinite(angle)||angle<=0||angle>=180))throw Error("Included countersink angle must be between 0° and 180°.");
     const cylindricalDepth=d.mode==="counterseat"?d.depth:0;
@@ -494,6 +499,10 @@ export async function createStepSession(wasm){
     const {r,R,axis,c,depth,cylindricalDepth}=plan;
     const circle=(x,radius,h)=>x.kind==="CIRCLE"&&Math.abs(x.radius-radius)<1e-6&&x.center&&norm(sub(x.center,c.map((v,i)=>v+h*axis[i])))<1e-6;
     if(!m.edges.some(x=>x.closed&&circle(x,R,0)))throw Error("Requested analytic lip could not be verified.");
+    if(d.mode==="ream"){
+      const lip=m.edges.find(x=>x.closed&&circle(x,R,0)&&x.bore?.kind===plan.kind&&Math.abs(x.bore.depth-depth)<1e-6);
+      if(!lip||!m.edges.some(x=>x.closed&&circle(x,R,depth)))throw Error("Requested straight enlarged bore and original termination could not be verified.");
+    }
     if(d.mode==="counterseat"){
       // OCCT may split the lower circle at the independent cone/cylinder seams.
       // Require a shared full circle or a topologically closed set of native arcs.
@@ -546,7 +555,7 @@ export async function createStepSession(wasm){
         const point=(h,rr,side)=>c.map((x,i)=>x+h*axis[i]+rr*side[i]);
         let cutter,candidate,profile;
         try{
-          if(d.mode==="counterbore")cutter=makeCylinder(R,depth,c,axis);
+          if(d.mode==="counterbore"||d.mode==="ream")cutter=makeCylinder(R,depth,c,axis);
           else{
             const ref=Math.abs(axis[0])<.9?[1,0,0]:[0,1,0],crossed=cross(axis,ref),side=crossed.map(x=>x/norm(crossed));
             profile=makePolygon([point(0,0,side),point(0,R,side),
@@ -565,7 +574,7 @@ export async function createStepSession(wasm){
       const m=read(stock);
       if(m.bodies.length!==bodies.length)throw Error("Finish changes body connectivity.");
       for(const plan of plans)verifyBorePlan(m,d,plan);
-      const result=stock;stock=shape;return {s:result,m,depth:plans[0].depth};
+      const result=stock;stock=shape;return {s:result,m,depth:d.mode==="ream"&&!plans.every(p=>Math.abs(p.depth-plans[0].depth)<1e-6)?undefined:plans[0].depth};
     }finally{if(stock!==shape)stock.delete();}
   }
   function recessEdit(d){
@@ -820,7 +829,7 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","recess"].includes(d.mode)){
+      if(["counterbore","countersink","counterseat","ream","recess"].includes(d.mode)){
         if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(d.mode==="recess"?"border width.":"outside diameter."));
         const {s,m,depth}=d.mode==="recess"?recessEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}

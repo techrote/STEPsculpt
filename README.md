@@ -156,4 +156,10 @@ refuse invalid stock or interference. Fresh unstepped through bores and
 flat-bottom blind holes are supported. Blind holes are recognized only at
 their opening, never at their bottom; irregular, intersecting or previously
 stepped bores remain unsupported.
+**Enlarge bore** is a straight reaming operation: enter the final bore diameter.
+The original through-hole exit or flat blind floor depth is preserved. The
+batch may include different depths; preview reports a common depth only
+when they match. Shrinking, new drilling, threads and stepped holes are not
+supported. The exact resulting bore is recognized again and can receive a
+subsequent native counterseat.
 The operations use native analytic CAD cutters and preserve unselected solids.
