@@ -275,6 +275,7 @@ function ui(){
   const m=state.model,b=state.busy,n=state.chosen.size;
   for(const k of ["open","demo","sample"])$(k).disabled=b;
   for(const k of ["save","frame","all","edge-list","stl","detail","body-filter","view-direction"])$(k).disabled=b||!m;
+  $("export-body").disabled=b||!m||state.bodyKey===null||!!state.preview||!!state.section;
   $("clear").disabled=b||!n;$("face-view").disabled=b||!faceViewNormal();
   for(const k of ["apply","preview","extend"])$(k).disabled=b||!n||state.target==="face";
   const face=state.target==="face";
@@ -677,6 +678,12 @@ $("stl").onclick=()=>{
   }
   download(new Blob([result],{type:"model/stl"}),state.name.replace(/\.(step|stp)$/i,"")+"-mesh.stl");say("Exported a tessellated copy. STEP solid unchanged.");
 };
+$("export-body").onclick=()=>act("Writing scoped STEP.",async()=>{
+  const key=state.bodyKey,revision=state.model.revision;
+  const {file,bodyKey}=await send("exportBody",{revision,bodyKey:key});
+  download(file,state.name.replace(/\.(step|stp)$/i,"")+"-body-"+bodyKey+".step");
+  say("Exported native Body "+bodyKey+" only. Full STEP remains unchanged.");
+});
 $("save").onclick=()=>act("Writing STEP…",async()=>{
   const {file}=await send("export");const url=URL.createObjectURL(file),a=document.createElement("a");
   a.href=url;a.download=state.name.replace(/\.(step|stp)$/i,"")+"-sculpted.step";a.click();

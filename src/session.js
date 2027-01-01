@@ -975,6 +975,29 @@ export async function createStepSession(wasm){
       if(!(op==="undo"?past:future).length)return{};
       return moveHistory(firstStep+past.length+(op==="undo"?-1:1));
     }
+    if(op==="exportBody"){
+      if(d.revision!==revision||!Number.isInteger(d.bodyKey))
+        throw Error("Body export selection is stale or unknown.");
+      const scope=bodies.find(b=>b.key===d.bodyKey);
+      if(!scope||bodies.filter(b=>b.id===scope.id).length!==1)
+        throw Error("Body export selection is stale or ambiguous.");
+      // Find the exact native solid location and identity, not a mesh or a
+      // bounding-box crop. Keep the whole committed shape and history intact.
+      const solids=[...iterTopo(shape.wrapped,"solid")];
+      try{
+        const matches=solids.filter(s=>hash(s)===scope.id);
+        if(matches.length!==1)throw Error("Body export identity could not be resolved.");
+        solids.splice(solids.indexOf(matches[0]),1);
+        const part=castAndDelete(matches[0]);
+        try{
+          validate(part);
+          const volume=Math.abs(measureVolume(part));
+          if(!Number.isFinite(volume)||Math.abs(volume-scope.volume)>Math.max(1e-7,scope.volume*1e-9))
+            throw Error("Body export volume does not match the selected native solid.");
+          return {file:await part.blobSTEP(),revision,bodyKey:scope.key,volume};
+        }finally{part.delete();}
+      }finally{solids.forEach(s=>s.delete());}
+    }
     if(op==="export")return{file:await shape.blobSTEP()};
     throw Error("Unknown command.");
   }
@@ -988,6 +1011,7 @@ export async function createStepSession(wasm){
       }
       if(op==="measure")data={...data,keys:Array.isArray(data.keys)?[...data.keys]:[],
         ...(data.refs===undefined?{}:{refs:Array.isArray(data.refs)?data.refs.map(r=>r&&{target:r.target,key:r.key}):null})};
+      if(op==="exportBody")data={revision:data.revision,bodyKey:data.bodyKey};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{
         const result=await run(op,data);

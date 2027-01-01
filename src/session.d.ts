@@ -74,6 +74,8 @@ export interface StepSession {
   /** Read-only native plane intersection. Curve lengths are native; segments are display-only approximations. */
   execute(command:"section",data:{revision:number;offset:number}&({axis:"x"|"y"|"z";faceKey?:never;normal?:never}|{axis:"face";faceKey:number;normal?:never}|{axis:"custom";normal:[number,number,number];faceKey?:never})):Promise<{revision:number;axis:"x"|"y"|"z"|"face"|"custom";offset:number;normal:[number,number,number];coordinate:number;faceKey?:number;edges:{kind:string;length:number}[];length:number;segments:Float32Array;region:{status:"measured";total:number;parts:{bodyKey:number;area:number;faces:number}[]}|{status:"unavailable";reason:string}}>;
   execute(command:"export"):Promise<{file:Blob}>;
+  /** Read-only STEP of exactly one current native solid, retaining model placement. */
+  execute(command:"exportBody",data:{revision:number;bodyKey:number}):Promise<{file:Blob;revision:number;bodyKey:number;volume:number}>;
   execute(command:"edit"|"preview", data:FinishRequest):Promise<{model:Model;usedSize:number;usedDepth?:number}>;
   execute(command:"undo"|"redo"):Promise<{model?:Model}>;
   execute(command:"history"):Promise<{revision:number;history:FinishingHistory}>;

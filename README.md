@@ -52,6 +52,12 @@ button, then open it in a current WebGL 2 browser. No server or installation.
    For printing, the separate **Export preview mesh (STL)** choice writes a
    tessellated binary or ASCII copy. Display detail sets STL tessellation;
    it does not change exported STEP geometry.
+   To take one part from an edited multi-solid assembly, select its body
+   under **Selection scope** and click **Export scoped body STEP**. This writes
+   one native solid in model coordinates (analytic faces and holes retained),
+   without removing other bodies, changing history, or changing ordinary
+   all-body **Export STEP**. Scoped export is disabled in preview and section
+   inspection; exit those views before exporting.
 
 | Finish | Edges | Vertices |
 | --- | --- | --- |

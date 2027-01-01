@@ -46,6 +46,13 @@ responsive browser, run heavy session operations in a Worker; see the
 | `history` | None | Current revision and retained finish receipts, read-only |
 | `restore` | `{revision,step}` | Restore retained native snapshot, or no model for the current step |
 | `export` | None | Blob of the committed STEP document |
+| `exportBody` | `{revision,bodyKey}` | Blob, revision, body key and native volume of exactly one committed solid |
+
+Scoped export requires an explicit current committed revision and one valid
+body key. It preserves the solid's existing placement and native geometry,
+rejects missing, stale or ambiguous references, and never changes document
+geometry or history. Ordinary export remains all-body regardless of UI
+selection. The standalone UI disables scoped export during preview/section.
 
 Lengths are normalized to millimeters, areas to square millimeters, volumes
 to cubic millimeters and angles to degrees. `positions` and `normals` are XYZ
