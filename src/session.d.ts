@@ -1,4 +1,4 @@
-export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill" | "pad" | "throughdrill" | "rectpocket" | "rectthrough" | "placedthroughdrill";
+export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill" | "pad" | "throughdrill" | "rectpocket" | "rectthrough" | "placedthroughdrill" | "placeddrill";
 export interface FinishRequest {
   mode: FinishMode;
   target?: "edge" | "vertex" | "face";
@@ -8,13 +8,13 @@ export interface FinishRequest {
   revision?: number | null;
   /** Optional exclusive body scope; requires the current revision. Rejects a change to other solids. */
   bodyKey?: number;
-  /** Ream and reduce use final straight bore diameter; deepen and shallow use absolute final blind depth; other bore modes use outside diameter; recess and pad use retained border; drill, throughdrill and placedthroughdrill use final diameter; other modes use finish size. */
+  /** Ream and reduce use final straight bore diameter; deepen and shallow use absolute final blind depth; other bore modes use outside diameter; recess and pad use retained border; drill, throughdrill, placedthroughdrill and placeddrill use final diameter; other modes use finish size. */
   size: number;
-  /** Placed rectangular pocket or through opening: size is U width; pocketHeight is V height. Placed circular through opening uses size as diameter. Signed offsets from face center along deterministic U/V. */
+  /** Placed rectangular pocket or through opening: size is U width; pocketHeight is V height. Placed circular through opening and blind pocket use size as diameter. Signed offsets from face center along deterministic U/V. */
   pocketHeight?:number;
   offsetU?:number;
   offsetV?:number;
-  /** Counterbore axial depth, Counterseat straight recess depth, inset pocket depth, raised pad height, or centered blind bore depth. Countersink computes depth from included angle; throughdrill, rectthrough and placedthroughdrill measure uninterrupted native thickness and takes no user depth. */
+  /** Counterbore axial depth, Counterseat straight recess depth, inset pocket depth, raised pad height, or centered/placed blind bore depth. Countersink computes depth from included angle; throughdrill, rectthrough and placedthroughdrill measure uninterrupted native thickness and takes no user depth. */
   depth?: number;
   radius?: number;
   angle?: number;
