@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+const {traceVertexChainDetailed: trace,traceChainDetailed:edgeTrace}=await import(process.argv[2]?pathToFileURL(process.argv[2]):"../src/chains.js");
+const tip=(id,dir)=>({id,dir});
+const line=(key,a,b,length=3,dir=[1,0,0],extra={})=>({key,length,tips:[tip(a,dir),tip(b,dir.map(x=>-x))],...extra});
+const vertices=Array.from({length:12},(_,id)=>({id,key:id+101}));
+let checks=0;
+function equal(a,b){assert.deepEqual(a,b);checks++;}
+const simple=[line(1,0,1,6),line(2,1,2,4),line(3,2,3,2)];
+const at=(edges,id,options)=>trace(edges,vertices,id+101,options);
+equal(at(simple,0,{reach:5.99}).keys,[101]);
+equal(at(simple,0,{reach:5.99}).stops[0].reason,"reach");
+equal(at(simple,0,{reach:6}).keys,[101,102]);
+equal(at(simple,0,{reach:6}).stops[0].reason,"reach");
+equal(at(simple,0,{reach:9}).keys,[101,102]);
+equal(at(simple,0,{reach:10}).keys,[101,102,103]);
+equal(at(simple,0,{reach:12}).keys,[101,102,103,104]);
+equal(at(simple,0,{reach:0}).keys,[101,102,103,104]);
+equal(at(simple,0,{limit:1}).keys,[101,102]);
+equal(at(simple,0,{limit:1}).stops[0].reason,"limit");
+equal(at(simple,0,{limit:0}).keys,[101]);
+equal(at(simple,1,{both:false}).stops[0].reason,"vertex-branch");
+equal(at(simple,1,{reach:4}).keys,[102,103]);
+equal(at(simple,1,{reach:6}).keys,[102,101,103,104]);
+equal(at(simple,1,{limit:2}).keys,[102,101,103]);
+equal(at(simple,1,{limit:1}).keys,[102,101]);
+equal(at(simple,1,{limit:1}).stops.map(x=>x.reason),["limit","limit"]);
+const fork=[line(1,0,1),line(2,1,2),line(3,1,3,3,[.8,.6,0])];
+equal(at(fork,1,{branch:false}).stops[0].reason,"vertex-branch");
+equal(at(fork,0,{branch:true}).stops[0].reason,"branch");
+equal(at(fork,0,{branch:false}).keys,[101,102,103]);
+equal(at([...fork.slice(0,2),line(3,1,3)],0,{branch:false}).stops[0].reason,"tie");
+equal(at([line(1,0,1,3,[1,0,0],{seam:true})],0,{}).stops[0].reason,"seam-blocked");
+equal(at([line(1,0,1,3,[1,0,0],{crease:5})],0,{crease:10}).stops[0].reason,"angle-or-crease");
+const square=[line(1,0,1),line(2,1,2,3,[0,1,0]),line(3,2,3,3,[-1,0,0]),line(4,3,0,3,[0,-1,0])];
+const loop=at(square,0,{turn:90,limit:4});
+equal(loop.keys,[101,102,103,104]);equal(loop.stops.map(x=>x.reason),["closed-loop"]);
+const partial=at(square,0,{turn:90,limit:3});
+equal(partial.keys,[101,102,103,104]);equal(partial.stops.map(x=>x.reason),["limit","limit"]);
+equal(at([line(1,0,0,10,[1,0,0],{closed:true})],0,{}).stops[0].reason,"closed-edge");
+equal(trace(simple,vertices.slice(0,1),101,{}).stops[0].reason,"unsupported-endpoint");
+equal(at(simple,11,{}).stops[0].reason,"end");
+equal(trace(simple,vertices,999,{}).stops[0].reason,"unknown-seed");
+// Unchanged edge-seeded convention: current seed retained, continuation
+// budget starts at midpoint and one shared edge count across both arms.
+equal(edgeTrace(simple,1,{both:false,reach:6}).keys,[1]);
+equal(edgeTrace(simple,1,{both:false,reach:7}).keys,[1,2]);
+equal(edgeTrace(square,1,{turn:90,both:true}).keys,[1,2,3,4]);
+console.log("PASS",checks,"vertex-chain/retained edge semantics checks");
