@@ -202,7 +202,7 @@ function drawClearanceLabel(){
   }
 }
 function clearClearance(){
-  $("clearance-facts").textContent="";
+  $("clearance-facts").textContent="";$("mating-facts").textContent="";
   clearanceLine.visible=clearanceEnds.visible=false;clearanceCenter=null;
   clearanceLabel.hidden=true;clearanceLabel.textContent="";
 }
@@ -315,6 +315,9 @@ function ui(){
   const pinned=!!state.measureRef&&state.measureRef.revision===m?.revision;
   const distinct=pinned&&n===1&&!(state.measureRef.target===state.target&&state.chosen.has(state.measureRef.key));
   $("clearance").disabled=b||!m||!!state.preview||!(pinned?distinct:n===2);
+  const mating=m?.faces.filter(f=>state.target==="face"&&state.chosen.has(f.key))??[];
+  $("mating-contact").disabled=b||!m||!!state.preview||!!state.section||state.bodyKey!==null||mating.length!==2||mating.some(f=>f.kind!=="PLANE"||f.bodyKeys.length!==1)||mating[0].bodyKeys[0]===mating[1].bodyKeys[0];
+
   $("clearance-pin").disabled=b||!m||n!==1||!!state.preview;
   $("clearance-unpin").disabled=b||!pinned;
   $("clearance-reference").textContent=pinned?"First: "+state.measureRef.target+" "+state.measureRef.key+"; select one second entity.":"Select two of one kind, or pin one then choose another kind.";
@@ -416,7 +419,7 @@ function describeChains(results){
 function relist(){
   const vertex=state.target==="vertex",face=state.target==="face";
   document.querySelector('label[for="edge-list"]').textContent=vertex?"Vertex selection":face?"Face selection":"Edge selection";
-  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":"")+(g.recess?" · rectangular recess":g.circularRecess?" · circular recess":g.roundedRecess?" · rounded-rectangle recess":g.polygonRecess?" · convex polygon recess":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
+  $("edge-list").replaceChildren(...(collection()??[]).map(g=>new Option(vertex?"Vertex "+g.key+" · "+g.point.map(x=>x.toFixed(2)).join(", "):face?"Face "+g.key+" · "+(g.kind==="CYLINDRE"?"CYLINDER":g.kind??"unknown")+(Number.isFinite(g.area)?" · "+g.area.toFixed(2)+" mm²":"")+" · Body "+g.bodyKeys.join("/")+(g.kind==="PLANE"&&g.normal?" · n ("+g.normal.map(v=>v.toFixed(2)).join(", ")+")":"")+(g.recess?" · rectangular recess":g.circularRecess?" · circular recess":g.roundedRecess?" · rounded-rectangle recess":g.polygonRecess?" · convex polygon recess":""):"Edge "+g.key+(Number.isFinite(g.length)?" · "+g.length.toFixed(2)+" mm"+(g.crease===undefined?"":" · "+g.crease.toFixed(0)+"°"):"")+(g.closed?" · closed":"")+(g.seam?" · seam":"")+(g.bore?" · bore Ø"+g.bore.diameter.toFixed(2):""),g.key)));
 }
 function refresh(){
   clearClearance();
@@ -723,6 +726,14 @@ $("clearance").onclick=()=>act("Measuring native clearance…",async()=>{
   const receipt=await send("measure",{revision:state.model.revision,...(refs?{refs}:{target:state.target,keys:[...state.chosen]}),...(state.bodyKey===null?{}:{bodyKey:state.bodyKey})});
   showClearance(receipt);
   say("Native clearance measured. Solid unchanged.");
+});
+$("mating-contact").onclick=()=>act("Measuring native mating contact…",async()=>{
+  clearClearance();
+  const revision=state.model.revision,keys=[...state.chosen];
+  const r=await send("matingContact",{revision,keys});
+  if(r.revision!==revision||!Array.isArray(r.keys)||r.keys.some((k,i)=>k!==keys[i])||!["full","partial","no-positive-area"].includes(r.status)||!Number.isFinite(r.area)||r.area<0||!Array.isArray(r.coverage)||r.coverage.length!==2||r.coverage.some(v=>!Number.isFinite(v)||v<0||v>1))throw Error("Invalid native mating contact receipt.");
+  $("mating-facts").textContent=r.status+" · "+r.area.toFixed(4)+" mm² shared area · "+r.coverage.map(v=>(v*100).toFixed(2)+"%").join(" / ")+" face coverage · "+r.patches+" patch(es). Zero solid overlap. Not a tolerance or mechanical fit certificate.";
+  say("Native mating contact measured. Solid unchanged.");
 });
 function editData(){return{revision:state.model.revision,...(state.bodyKey===null?{}:{bodyKey:state.bodyKey}),target:state.target,mode:state.mode,size:Number($("size").value),radius:Number($("radius").value),edges:[...state.chosen],
   ...(["rectpocket","rectthrough"].includes(state.mode)?{pocketHeight:Number($("pocket-height").value)}:{}),

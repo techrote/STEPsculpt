@@ -228,3 +228,9 @@ Run `node tests/center-drill.mjs [fixture.step]` for native checks and `node tes
 ### Placed circular pocket
 
 For an offset round seat on a rectangular enclosure panel, choose Faces, select one hole-free rectangular planar face, then **Placed circular pocket**. Use the displayed native face-local U/V axes and center; enter diameter, depth, and signed U/V offsets in millimetres. Hold a positive border. Preview and Apply use the exact native cylinder, independently require a complete flat-bottom floor and a small positive material margin beneath it, and reject hidden voids, other-body contact, and breakthrough. The margin is a numerical geometry witness, not a physical print-strength recommendation. The existing centered mode is unchanged. Run `node tests/placed-drill.mjs [fixture.step]`; optional browser test `tests/placed-drill-browser.cjs` uses the same offline evaluator workflow.
+
+### Native mating-face contact
+
+In **All bodies** view, select **Faces**, then Ctrl-select two planar faces on different bodies in the face list. Body IDs and native normal vectors distinguish even coincident faces. Choose **Measure mating contact**. The tool reports exact trimmed common area, percentage of each selected face covered, and the count of finite contact patches. A complete matching annular split reports full coverage without filling its bore; a partial overlap reports only the shared region. Edge-only or disjoint contact reports zero positive area. A gap, nonopposed face normals, shared ownership, or any positive solid overlap is refused. This is read-only nominal model geometry, not a print-tolerance, minimum wall, clearance, or mechanical fit certificate.
+
+Native focused checks: `node tests/mating-contact.mjs`. This is a verification aid before adding separately designed registration or fastening features; it creates no locating sockets or pins.

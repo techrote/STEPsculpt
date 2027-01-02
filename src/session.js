@@ -1101,6 +1101,52 @@ export async function createStepSession(wasm){
       return {revision,distance,points,solutions};
     }finally{tool?.delete();found.forEach(e=>e?.delete());}
   }
+  // Read-only fit aid: measure the common trimmed region of two distinct,
+  // opposed, coplanar native faces. A shared plane is not enough to prove
+  // contact; require another-body ownership and independent solid overlap.
+  function matingContact(d){
+    if(d.revision!==revision)throw Error("Mating face selection is stale.");
+    if(!Array.isArray(d.keys)||d.keys.length!==2||d.keys.some(k=>!Number.isInteger(k))||d.keys[0]===d.keys[1])
+      throw Error("Select two distinct native planar faces.");
+    const faces=d.keys.map(k=>faceInfoByKey.get(k));
+    if(faces.some(f=>!f||f.kind!=="PLANE"||f.bodyKeys.length!==1||!f.normal||!f.planeOrigin||!Number.isFinite(f.area)||f.area<=1e-7)||
+      faces[0].bodyKeys[0]===faces[1].bodyKeys[0]||faces[0].faceId===faces[1].faceId)
+      throw Error("Select two planar faces on distinct exclusive bodies.");
+    const [a,b]=faces;
+    if(Math.abs(dot(a.normal,b.normal)+1)>1e-9||Math.abs(norm(a.normal)-1)>1e-9||Math.abs(norm(b.normal)-1)>1e-9)
+      throw Error("Mating faces must have opposed native normals.");
+    if(Math.abs(dot(sub(a.planeOrigin,b.planeOrigin),a.normal))>1e-6)
+      throw Error("Mating faces must be coplanar; gap or offset detected.");
+    if(faceInfoByKey.size>4096)throw Error("Mating contact is limited to 4096 model faces.");
+    const bodyKeys=faces.map(f=>f.bodyKeys[0]),overlap=bodyOverlap({revision,keys:bodyKeys});
+    if(overlap.status!=="no-positive-volume")throw Error("Selected solids intersect in positive volume; no non-interfering contact report.");
+    const topology=[...iterTopo(shape.wrapped,"face")];let args,tools,common,result,check;const patches=[];
+    try{
+      const native=faces.map(f=>topology.filter(t=>hash(t)===f.faceId));
+      if(native.some(n=>n.length!==1))throw Error("Ambiguous mating face identity.");
+      args=new oc.NCollection_List_TopoDS_Shape();args.Append(native[0][0]);
+      tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(native[1][0]);
+      common=new oc.BRepAlgoAPI_Common();common.SetArguments(args);common.SetTools(tools);
+      common.SetNonDestructive(true);common.SetToFillHistory(false);common.Build();
+      if(!common.IsDone()||common.HasErrors())throw Error("Native mating contact intersection failed.");
+      result=common.Shape();let area=0;
+      if(!result.IsNull()){
+        check=new oc.BRepCheck_Analyzer(result,true,false,false);
+        if(!check.IsValid())throw Error("Invalid native mating contact topology.");
+        patches.push(...iterTopo(result,"face"));
+        if(patches.length>128)throw Error("Too many native contact patches.");
+        for(const p of patches){
+          const f=castAndDelete(p);patches[patches.indexOf(p)]=null;
+          try{const v=measureArea(f);if(!Number.isFinite(v)||v<=1e-7)throw Error("Native contact patch below supported resolution.");area+=v;}
+          finally{f.delete();}
+        }
+      }
+      const areas=faces.map(f=>f.area),upper=Math.min(...areas),eps=Math.max(1e-7,upper*1e-8);
+      if(!Number.isFinite(area)||area<0||area>upper+eps)throw Error("Native contact exceeds selected face area.");
+      const count=patches.length,coverage=areas.map(v=>Math.min(1,area/v));
+      return {revision,keys:d.keys.slice(),bodyKeys,areas,area,coverage,patches:count,status:!count?"no-positive-area":areas.every(v=>Math.abs(v-area)<=Math.max(1e-7,v*1e-8))?"full":"partial"};
+    }finally{patches.forEach(p=>p?.delete());check?.delete();result?.delete();common?.delete();tools?.delete();args?.delete();topology.forEach(t=>t.delete());}
+  }
   // Pairwise material intersection of two committed native solids. A zero
   // common volume does NOT prove positive clearance (faces can touch).
   function bodyOverlap(d){
@@ -1527,6 +1573,7 @@ export async function createStepSession(wasm){
     if(op==="history")return {revision,history:history()};
     if(op==="measure")return clearance(d);
     if(op==="bodyOverlap")return bodyOverlap(d);
+    if(op==="matingContact")return matingContact(d);
     if(op==="section"||op==="exportSection")return section(d,op==="exportSection");
     if(op==="thickness")return thickness(d);
     if(op==="remesh"){
@@ -1637,7 +1684,7 @@ export async function createStepSession(wasm){
       if(op==="section"||op==="exportSection")data={...data,...(Array.isArray(data.normal)?{normal:[...data.normal]}:{})};
       if(op==="exportBody"||op==="meshBody")data={revision:data.revision,bodyKey:data.bodyKey};
       if(op==="previewSplit"||op==="split")data={revision:data.revision,bodyKey:data.bodyKey,axis:data.axis,offset:data.offset};
-      if(op==="bodyOverlap")data={revision:data.revision,keys:Array.isArray(data.keys)?[...data.keys]:null};
+      if(op==="bodyOverlap"||op==="matingContact")data={revision:data.revision,keys:Array.isArray(data.keys)?[...data.keys]:null};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{
         const result=await run(op,data);

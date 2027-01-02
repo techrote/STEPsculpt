@@ -344,3 +344,7 @@ refuses unsupported nested/connected assemblies, stale or ambiguous scope,
 tangent/empty space, disconnected or mismatched halves. This creates
 touching bodies, not kerf or joints; export each separately by its new
 current body key. Other original bodies keep native identity.
+
+### Native mating contact inspection
+
+`execute("matingContact", {revision, keys:[faceA,faceB]})` requires distinct current exclusive planar faces of distinct bodies, opposed unit normals and coplanarity (within 0.000001 mm), plus independently verified zero positive whole-solid common volume. Exact native trimmed face common returns `{revision,keys,bodyKeys,areas,area,coverage,patches,status}`, where coverage is a pair in [0,1] (one per selected face) and status is full, partial, or no-positive-area. A full report means the selected finite faces coincide in area, not a mechanical fit. Empty/edge-only overlap returns zero positive area, not a positive clearance claim. Unsupported or ambiguous geometry and stale selection refuse. No mutation, no history entry, no derived manufacturing tolerance.

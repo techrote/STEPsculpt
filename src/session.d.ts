@@ -82,6 +82,8 @@ export interface StepSession {
   execute(command:"exportSection",data:{revision:number;offset:number}&({axis:"x"|"y"|"z";faceKey?:never;normal?:never}|{axis:"face";faceKey:number;normal?:never}|{axis:"custom";normal:[number,number,number];faceKey?:never})):Promise<{file:Blob;revision:number;axis:"x"|"y"|"z"|"face"|"custom";offset:number;normal:[number,number,number];coordinate:number;faceKey?:number;edgeCount:number;length:number}>;
   /** Read-only native material intervals on an oriented line; signed distances from origin, independent per body. Boundary-coincident probes are refused. */
   execute(command:"thickness",data:{revision:number;origin:[number,number,number];direction:[number,number,number]}):Promise<{revision:number;origin:[number,number,number];direction:[number,number,number];total:number;parts:{bodyKey:number;total:number;intervals:{start:number;end:number;length:number}[]}[]}>;
+  /** Read-only trimmed common area of two opposed coplanar planar faces on distinct exclusive non-interfering solids. Does not certify mechanical fit. */
+  execute(command:"matingContact",data:{revision:number;keys:readonly [number,number]}):Promise<{revision:number;keys:[number,number];bodyKeys:[number,number];areas:[number,number];area:number;coverage:[number,number];patches:number;status:"full"|"partial"|"no-positive-area"}>;
   /** Pairwise native solid common, nonmutating. Zero positive volume does not establish clearance or distinguish tangency. */
   execute(command:"bodyOverlap",data:{revision:number;keys:readonly [number,number]}):Promise<{revision:number;keys:[number,number];volume:number;components:number;status:"positive"|"no-positive-volume"}>;
   execute(command:"export"):Promise<{file:Blob}>;
