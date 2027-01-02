@@ -36,7 +36,8 @@ export async function createStepSession(wasm){
       ...(usesAngle&&["chamfer","chamfillet"].includes(mode)?{side:request.side??0}:{}),
       ...(depth!==undefined?{usedDepth:depth}:{}),
       ...(["counterbore","counterseat","recess","drill","pad","rectpocket"].includes(mode)?{requestedDepth:request.depth}:{}),
-      ...(["rectpocket","rectthrough"].includes(mode)?{pocketHeight:request.pocketHeight,offsetU:request.offsetU,offsetV:request.offsetV}:{}),clamp:!!request.clamp};
+      ...(["rectpocket","rectthrough"].includes(mode)?{pocketHeight:request.pocketHeight}:{}),
+      ...(["rectpocket","rectthrough","placedthroughdrill"].includes(mode)?{offsetU:request.offsetU,offsetV:request.offsetV}:{}),clamp:!!request.clamp};
     past.push(shape);pastOps.push(receipt);
     if(past.length>20){past.shift().delete();pastOps.shift();firstStep++;}
     clear(future);futureOps.length=0;
@@ -730,8 +731,17 @@ export async function createStepSession(wasm){
     const scope=bodies.find(b=>b.key===f.bodyKeys[0]);
     if(!scope||(d.bodyKey!==undefined&&d.bodyKey!==scope.key)||!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1)
       throw Error("Drilling requires an exclusive native face in one solid or a flat compound.");
-    const center=(r??c??rr).center,radius=d.size/2,axis=f.normal.map(x=>-x);
-    const through=d.mode==="throughdrill";
+    const placed=d.mode==="placedthroughdrill",radius=d.size/2,axis=f.normal.map(x=>-x);
+    let center=(r??c??rr).center;
+    if(placed){
+      if(!r)throw Error("Choose one exclusive hole-free rectangular planar face for a placed circular opening.");
+      const frame=rectanglePocketFrame(r,f.normal),u=d.offsetU,v=d.offsetV;
+      if(![radius,u,v].every(Number.isFinite)||radius<=1e-6||Math.abs(u)+radius>=frame.width/2-1e-6||Math.abs(v)+radius>=frame.height/2-1e-6)
+        throw Error("Bore diameter and signed offsets must leave a positive face border on every side.");
+      if(d.depth!==undefined||d.pocketHeight!==undefined)throw Error("Placed through bore derives native thickness; supply diameter and signed offsets only.");
+      center=frame.center.map((x,i)=>x+u*frame.u[i]+v*frame.v[i]);
+    }
+    const through=d.mode==="throughdrill"||placed;
     let depth=d.depth;
     if(through){
       // Derive the thickness from an actual native center-line common, not
@@ -745,7 +755,7 @@ export async function createStepSession(wasm){
     const limit=c?c.radius:Math.min((r??rr).width,(r??rr).height)/2;
     if(!Number.isFinite(radius)||radius<=1e-6||radius>=limit-1e-6||!Number.isFinite(depth)||depth<=1e-6)
       throw Error("Bore diameter must leave a positive face border, and depth must be positive.");
-    let cutter,candidate;
+    let cutter,candidate,args,tools,containment,remainder;
     try{
       cutter=makeCylinder(radius,depth,center,axis);validate(cutter);
       if(through){
@@ -753,6 +763,20 @@ export async function createStepSession(wasm){
         // isolated open passage. Require native clearance even at zero volume.
         const solids=[...iterTopo(shape.wrapped,"solid")];
         try{
+          if(placed){
+            const owners=solids.filter(other=>hash(other)===scope.id);
+            if(owners.length!==1)throw Error("Selected native solid identity is ambiguous.");
+            args=new oc.NCollection_List_TopoDS_Shape();args.Append(cutter.wrapped);
+            tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(owners[0]);
+            containment=new oc.BRepAlgoAPI_Cut();containment.SetArguments(args);containment.SetTools(tools);
+            containment.SetNonDestructive(true);containment.SetToFillHistory(false);containment.Build();
+            if(!containment.IsDone()||containment.HasErrors())throw Error("Native circular opening containment could not be verified.");
+            remainder=containment.Shape();
+            if(remainder.IsNull())throw Error("Native circular opening containment returned no topology.");
+            const leftover=[...iterTopo(remainder,"solid")];
+            try{if(leftover.length)throw Error("Opening cylinder intersects a void or outside wall.");}
+            finally{leftover.forEach(x=>x.delete());}
+          }
           for(const other of solids)if(hash(other)!==scope.id){
             const dist=new oc.BRepExtrema_DistShapeShape();
             try{
@@ -778,7 +802,7 @@ export async function createStepSession(wasm){
           throw Error("Opposite native through bore rim could not be verified.");
       }
       const result=candidate;candidate=null;return {s:result,m,depth};
-    }finally{cutter?.delete();candidate?.delete();}
+    }finally{remainder?.delete();containment?.delete();tools?.delete();args?.delete();cutter?.delete();candidate?.delete();}
   }
   // Precisely placed rectangular through opening in one native solid.
   // The offset center supplies an uninterrupted normal thickness, and the
@@ -1391,9 +1415,9 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill","rectpocket","rectthrough"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":["rectpocket","rectthrough"].includes(d.mode)?"rectangle width.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill","throughdrill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
-        const {s,m,depth}=d.mode==="rectthrough"?rectThroughEdit(d):["recess","rectpocket"].includes(d.mode)?recessEdit(d):["drill","throughdrill"].includes(d.mode)?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill","rectpocket","rectthrough","placedthroughdrill"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":["rectpocket","rectthrough"].includes(d.mode)?"rectangle width.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill","throughdrill","placedthroughdrill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
+        const {s,m,depth}=d.mode==="rectthrough"?rectThroughEdit(d):["recess","rectpocket"].includes(d.mode)?recessEdit(d):["drill","throughdrill","placedthroughdrill"].includes(d.mode)?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }
