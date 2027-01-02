@@ -1,4 +1,4 @@
-export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill" | "pad" | "throughdrill" | "rectpocket";
+export type FinishMode = "chamfer" | "fillet" | "chamfillet" | "flatillet" | "counterbore" | "countersink" | "counterseat" | "ream" | "reduce" | "deepen" | "shallow" | "recess" | "drill" | "pad" | "throughdrill" | "rectpocket" | "rectthrough";
 export interface FinishRequest {
   mode: FinishMode;
   target?: "edge" | "vertex" | "face";
@@ -10,11 +10,11 @@ export interface FinishRequest {
   bodyKey?: number;
   /** Ream and reduce use final straight bore diameter; deepen and shallow use absolute final blind depth; other bore modes use outside diameter; recess and pad use retained border; drill and throughdrill use final diameter; other modes use finish size. */
   size: number;
-  /** Placed rectangular pocket: size is U width; pocketHeight is V height. Signed offsets from face center along deterministic U/V. */
+  /** Placed rectangular pocket or through opening: size is U width; pocketHeight is V height. Signed offsets from face center along deterministic U/V. */
   pocketHeight?:number;
   offsetU?:number;
   offsetV?:number;
-  /** Counterbore axial depth, Counterseat straight recess depth, inset pocket depth, raised pad height, or centered blind bore depth. Countersink computes depth from included angle; throughdrill measures uninterrupted native thickness and takes no user depth. */
+  /** Counterbore axial depth, Counterseat straight recess depth, inset pocket depth, raised pad height, or centered blind bore depth. Countersink computes depth from included angle; throughdrill and rectthrough measure uninterrupted native thickness and takes no user depth. */
   depth?: number;
   radius?: number;
   angle?: number;

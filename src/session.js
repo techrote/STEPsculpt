@@ -36,7 +36,7 @@ export async function createStepSession(wasm){
       ...(usesAngle&&["chamfer","chamfillet"].includes(mode)?{side:request.side??0}:{}),
       ...(depth!==undefined?{usedDepth:depth}:{}),
       ...(["counterbore","counterseat","recess","drill","pad","rectpocket"].includes(mode)?{requestedDepth:request.depth}:{}),
-      ...(mode==="rectpocket"?{pocketHeight:request.pocketHeight,offsetU:request.offsetU,offsetV:request.offsetV}:{}),clamp:!!request.clamp};
+      ...(["rectpocket","rectthrough"].includes(mode)?{pocketHeight:request.pocketHeight,offsetU:request.offsetU,offsetV:request.offsetV}:{}),clamp:!!request.clamp};
     past.push(shape);pastOps.push(receipt);
     if(past.length>20){past.shift().delete();pastOps.shift();firstStep++;}
     clear(future);futureOps.length=0;
@@ -780,6 +780,78 @@ export async function createStepSession(wasm){
       const result=candidate;candidate=null;return {s:result,m,depth};
     }finally{cutter?.delete();candidate?.delete();}
   }
+  // Precisely placed rectangular through opening in one native solid.
+  // The offset center supplies an uninterrupted normal thickness, and the
+  // whole prism must be contained in the original selected solid. Both
+  // complete opposed rims and all four unbroken native walls must survive.
+  function rectThroughEdit(d){
+    if(d.target!=="face"||!Array.isArray(d.edges)||d.edges.length!==1||d.revision!==revision)
+      throw Error("Select one current native rectangular planar face for a through opening.");
+    const f=recessInfo.get(d.edges[0]),r=f?.recess;
+    if(!r||f.bodyKeys.length!==1)throw Error("Choose one exclusive hole-free rectangular planar face.");
+    const scope=bodies.find(b=>b.key===f.bodyKeys[0]);
+    if(!scope||(d.bodyKey!==undefined&&d.bodyKey!==scope.key)||!flatBoreRoot(shape,bodies.length)||bodies.filter(b=>b.id===scope.id).length!==1)
+      throw Error("Through rectangle requires an exclusive native face in one solid or a flat compound.");
+    const frame=rectanglePocketFrame(r,f.normal),w=d.size,h=d.pocketHeight,u=d.offsetU,v=d.offsetV;
+    if(![w,h,u,v].every(Number.isFinite)||w<=1e-6||h<=1e-6||Math.abs(u)+w/2>=frame.width/2-1e-6||Math.abs(v)+h/2>=frame.height/2-1e-6)
+      throw Error("Opening width, height and signed offsets must leave a positive face border on every side.");
+    if(d.depth!==undefined)throw Error("Through rectangle derives native thickness; do not supply a blind depth.");
+    const center=frame.center.map((x,i)=>x+u*frame.u[i]+v*frame.v[i]),axis=f.normal.map(x=>-x),
+      inset={...frame,width:w,height:h,center};
+    const material=thickness({revision,origin:center,direction:axis}).parts.find(x=>x.bodyKey===scope.key);
+    const interval=material?.intervals?.[0];
+    if(material?.intervals.length!==1||!interval||Math.abs(interval.start)>1e-6||interval.end<=1e-6)
+      throw Error("Through rectangle requires one uninterrupted native material interval from the selected face.");
+    const depth=interval.end,exit={...inset,center:center.map((x,i)=>x+axis[i]*depth)},expected=w*h*depth;
+    if(!Number.isFinite(expected)||expected<=0)throw Error("Opening volume must be finite and positive.");
+    let profile,dir,cutter,candidate,args,tools,containment,remainder;
+    const originals=[...iterTopo(shape.wrapped,"solid")];
+    try{
+      const owners=originals.filter(other=>hash(other)===scope.id);
+      if(owners.length!==1)throw Error("Selected native solid identity is ambiguous.");
+      profile=makePolygon(corners(inset));dir=new Vector(axis.map(x=>depth*x));
+      cutter=basicFaceExtrusion(profile,dir);validate(cutter);
+      for(const other of originals)if(other!==owners[0]){
+        const dist=new oc.BRepExtrema_DistShapeShape();
+        try{
+          dist.LoadS1(cutter.wrapped);dist.LoadS2(other);
+          if(!dist.Perform()||!dist.IsDone()||dist.NbSolution()<1||!Number.isFinite(dist.Value())||dist.Value()<=1e-6)
+            throw Error("Through rectangle touches another body or its native clearance is unverified.");
+        }finally{dist.delete();}
+      }
+      // A single center line alone cannot exclude an off-axis void or
+      // taper. A non-destructive native cutter-minus-original must leave
+      // no solid at all, in addition to the removed-volume check below.
+      args=new oc.NCollection_List_TopoDS_Shape();args.Append(cutter.wrapped);
+      tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(owners[0]);
+      containment=new oc.BRepAlgoAPI_Cut();containment.SetArguments(args);containment.SetTools(tools);
+      containment.SetNonDestructive(true);containment.SetToFillHistory(false);containment.Build();
+      if(!containment.IsDone()||containment.HasErrors())throw Error("Native opening containment could not be verified.");
+      remainder=containment.Shape();
+      if(remainder.IsNull())throw Error("Native opening containment returned no topology.");
+      const leftover=[...iterTopo(remainder,"solid")];
+      try{if(leftover.length)throw Error("Opening prism intersects a void or outside wall.");}
+      finally{leftover.forEach(x=>x.delete());}
+      candidate=nonDestructiveBoreBoolean(shape,cutter,scope);validate(candidate);assertUntouchedBodies(candidate,scope,true);
+      const m=read(candidate);
+      if(m.bodies.length!==bodies.length||Math.abs(committedVolume-m.volume-expected)>Math.max(1e-6,expected*1e-5))
+        throw Error("Opening intersects a void or outside wall, or changes body connectivity.");
+      const byKey=new Map(m.edges.map(e=>[e.key,e])),rimMatches=(g,value)=>
+        g.wires?.some(w=>!w.outer&&sameRectangle(rectangle(w,byKey,g.normal),value));
+      const entries=m.faces.filter(g=>g.normal&&dot(g.normal,f.normal)>.999999&&g.bodyKeys.length===1&&g.wires?.length===2&&
+        g.wires.some(w=>w.outer&&sameRectangle(rectangle(w,byKey,g.normal),r))&&rimMatches(g,inset));
+      if(entries.length!==1)throw Error("Complete retained native entry rectangle could not be verified.");
+      const onBody=g=>g.bodyKeys.length===1&&g.bodyKeys[0]===entries[0].bodyKeys[0];
+      const exits=m.faces.filter(g=>g.normal&&dot(g.normal,axis)>.999999&&onBody(g)&&rimMatches(g,exit));
+      if(exits.length!==1)throw Error("A complete opposite planar exit rectangle could not be verified.");
+      for(const [across,along,half,span] of [[inset.u,inset.v,w/2,h],[inset.v,inset.u,h/2,w]])for(const sign of [-1,1]){
+        const wall={center:center.map((x,i)=>x+axis[i]*depth/2+sign*across[i]*half),width:span,height:depth,u:along,v:axis};
+        const matches=m.faces.filter(g=>g.normal&&dot(g.normal,across)*sign<-.999999&&onBody(g)&&sameRectangle(g.recess,wall));
+        if(matches.length!==1)throw Error("Four complete native through-opening walls could not be verified.");
+      }
+      const result=candidate;candidate=null;return {s:result,m,depth};
+    }finally{remainder?.delete();containment?.delete();tools?.delete();args?.delete();originals.forEach(x=>x.delete());profile?.delete();dir?.delete();cutter?.delete();candidate?.delete();}
+  }
   // Native added inset pad: keep the retained flat border, and prove the
   // offset top profile and exact volume on the original solid. This is
   // not a mesh extrusion or an approximate face offset.
@@ -1319,9 +1391,9 @@ export async function createStepSession(wasm){
     if(op==="edit"||op==="preview"){
       const request=d;
       if(d.revision!==undefined&&d.revision!==revision)throw Error("Selection is stale; select from the current committed solid.");
-      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill","rectpocket"].includes(d.mode)){
-        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":d.mode==="rectpocket"?"pocket width.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill","throughdrill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
-        const {s,m,depth}=["recess","rectpocket"].includes(d.mode)?recessEdit(d):["drill","throughdrill"].includes(d.mode)?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
+      if(["counterbore","countersink","counterseat","ream","reduce","deepen","shallow","recess","drill","pad","throughdrill","rectpocket","rectthrough"].includes(d.mode)){
+        if(!Number.isFinite(d.size)||d.size<=0)throw Error("Enter a positive "+(["deepen","shallow"].includes(d.mode)?"final blind depth.":["rectpocket","rectthrough"].includes(d.mode)?"rectangle width.":["recess","pad"].includes(d.mode)?"border width.":["reduce","drill","throughdrill"].includes(d.mode)?"final bore diameter.":"outside diameter."));
+        const {s,m,depth}=d.mode==="rectthrough"?rectThroughEdit(d):["recess","rectpocket"].includes(d.mode)?recessEdit(d):["drill","throughdrill"].includes(d.mode)?drillEdit(d):d.mode==="pad"?padEdit(d):boreEdit(d);
         if(op==="preview"){s.delete();m.revision=null;return {model:m,usedSize:d.size,usedDepth:depth};}
         record(request,d,m,depth);return {...select(s,m),usedSize:d.size,usedDepth:depth};
       }
