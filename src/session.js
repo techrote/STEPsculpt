@@ -22,13 +22,14 @@ export async function createStepSession(wasm){
   // Keep display-only operation receipts paired with the exact native snapshots.
   // Never replay old topology keys against a changed shape.
   const history=()=>({origin:historyOrigin,firstStep,currentStep:firstStep+past.length,
-    operations:[...pastOps,...futureOps.slice().reverse()].map(o=>({...o}))});
+    operations:[...pastOps,...futureOps.slice().reverse()].map(o=>({...o,...(o.splitVolumes?{splitVolumes:o.splitVolumes.slice()}: {})}))});
   function record(request,used,m,depth){
     const mode=request.mode,compound=["chamfillet","flatillet"].includes(mode);
     const usesAngle=["chamfer","chamfillet","countersink","counterseat"].includes(mode)&&
       !(request.target==="vertex"&&mode==="chamfer");
     const receipt={step:firstStep+past.length+1,mode,target:request.target??"edge",
       count:new Set(request.edges).size,requestedSize:request.size,usedSize:used.size,
+      ...(mode==="splitbody"?{axis:request.axis,splitVolumes:used.splitVolumes.slice(),interfaceArea:used.interfaceArea}:{}),
       beforeVolume:committedVolume,afterVolume:m.volume,
       ...(request.bodyKey!==undefined?{bodyKey:request.bodyKey}:{}),
       ...(compound?{requestedRadius:request.radius,usedRadius:used.radius}:{}),
@@ -1405,6 +1406,104 @@ export async function createStepSession(wasm){
       return {revision,axis:d.axis,offset:d.offset,normal:n,coordinate,...(d.axis==="face"?{faceKey:d.faceKey}:{}),edges,length:edges.reduce((a,e)=>a+e.length,0),segments:Float32Array.from(segments),region:sectionArea(n,coordinate)};
     }finally{result?.delete();tool?.delete();plane?.delete();}
   }
+  // Partition one explicitly identified flat-compound solid by a model-axis
+  // plane. Both halves are native non-destructive intersections, never
+  // clipped display triangles; siblings retain their original TShape.
+  function splitBody(d){
+    if(d.revision!==revision||!Number.isInteger(d.bodyKey))throw Error("Split body selection is stale or unknown.");
+    const scope=bodies.find(b=>b.key===d.bodyKey),axis=["x","y","z"].indexOf(d.axis);
+    if(!scope||!Number.isFinite(scope.volume)||scope.volume<=0||!Number.isFinite(committedVolume)||bodies.filter(b=>b.id===scope.id).length!==1||!flatBoreRoot(shape,bodies.length))
+      throw Error("Select one uniquely identified solid in a flat compound.");
+    if(axis<0||!Number.isFinite(d.offset)||Math.abs(d.offset)>1e9)
+      throw Error("Choose an X, Y or Z model axis and a finite split coordinate.");
+    const n=[0,0,0];n[axis]=1;
+    const originals=[...iterTopo(shape.wrapped,"solid")],parts=[],interfaces=[];
+    let source,bounds,builder,compound,candidate;
+    try{
+      const selected=originals.filter(s=>hash(s)===scope.id);
+      if(selected.length!==1)throw Error("Ambiguous native body identity.");
+      // Transfer just the selected handle to its wrapper; retain the other
+      // handles for exact untouched-body checks.
+      source=castAndDelete(selected[0]);originals.splice(originals.indexOf(selected[0]),1);
+      bounds=source.boundingBox;
+      const [lo,hi]=bounds.bounds,span=norm(sub(hi,lo));
+      if(!lo.concat(hi).every(Number.isFinite)||!(span>0)||span>1e9)
+        throw Error("Split body bounds are unsupported.");
+      const eps=1e-5+Number.EPSILON*Math.abs(d.offset)*64;
+      if(!(d.offset>lo[axis]+eps&&d.offset<hi[axis]-eps))
+        throw Error("Split plane must cross the interior, not an exterior or tangent face.");
+      const margin=Math.max(1,span*.01),from=lo.map(x=>x-margin),to=hi.map(x=>x+margin);
+      const volumes=[],areas=[];
+      for(const side of [-1,1]){
+        const a=from.slice(),b=to.slice();if(side<0)b[axis]=d.offset;else a[axis]=d.offset;
+        let tool,args,tools,common,raw,part,bb;
+        const solids=[];
+        try{
+          tool=makeBox(a,b);args=new oc.NCollection_List_TopoDS_Shape();args.Append(source.wrapped);
+          tools=new oc.NCollection_List_TopoDS_Shape();tools.Append(tool.wrapped);
+          common=new oc.BRepAlgoAPI_Common();common.SetArguments(args);common.SetTools(tools);
+          common.SetNonDestructive(true);common.SetToFillHistory(false);common.Build();
+          if(!common.IsDone()||common.HasErrors())throw Error("Native split intersection failed.");
+          raw=castAndDelete(common.Shape());validate(raw);solids.push(...iterTopo(raw.wrapped,"solid"));
+          if(solids.length!==1||!flatBoreRoot(raw,1))
+            throw Error("Split must produce exactly one connected native solid on each side.");
+          part=castAndDelete(solids.pop());validate(part);
+          const volume=Math.abs(measureVolume(part));
+          if(!Number.isFinite(volume)||volume<=Math.max(1e-7,scope.volume*1e-10))
+            throw Error("Split produced an empty or degenerate component.");
+          bb=part.boundingBox;const [bl,bh]=bb.bounds;
+          if(!bl.concat(bh).every(Number.isFinite)||(side<0?Math.abs(bh[axis]-d.offset)>eps:Math.abs(bl[axis]-d.offset)>eps))
+            throw Error("Native split component does not end at the requested plane.");
+          let area=0;const faces=part.faces;
+          try{for(const f of faces){
+            let surface,plane,point,normal;
+            try{
+              if(f.geomType!=="PLANE")continue;
+              surface=f.surface;plane=surface.wrapped.Plane();point=plane.Location();normal=f.normalAt();
+              if(Math.abs([point.X(),point.Y(),point.Z()][axis]-d.offset)>eps)continue;
+              const v=normal.toTuple();
+              if(Math.abs(dot(n,v)+side)>1e-7)continue;
+              area+=measureArea(f);interfaces.push(f.clone());
+            }finally{normal?.delete();point?.delete();plane?.delete();surface?.delete();}
+          }}finally{faces.forEach(f=>f.delete());}
+          if(!Number.isFinite(area)||area<=1e-7||interfaces.length!==(side<0?1:2))
+            throw Error("Split needs exactly one complete positive planar interface face per half.");
+          volumes.push(volume);areas.push(area);parts.push(part);part=null;
+        }finally{bb?.delete();part?.delete();solids.forEach(x=>x.delete());raw?.delete();common?.delete();tools?.delete();args?.delete();tool?.delete();}
+      }
+      if(Math.abs(volumes[0]+volumes[1]-scope.volume)>Math.max(1e-6,scope.volume*1e-9)||
+         Math.abs(areas[0]-areas[1])>Math.max(1e-6,areas[0]*1e-9))
+        throw Error("Native split did not preserve material volume and matching cut-face area.");
+      // Equal areas alone do not prove that two trimmed faces coincide.
+      // Intersect their actual native faces, require one complete common
+      // face of the same area (e.g. through-bore loops stay open).
+      let ia,it,ic,ir;const interfaceCommon=[];
+      try{
+        ia=new oc.NCollection_List_TopoDS_Shape();ia.Append(interfaces[0].wrapped);
+        it=new oc.NCollection_List_TopoDS_Shape();it.Append(interfaces[1].wrapped);
+        ic=new oc.BRepAlgoAPI_Common();ic.SetArguments(ia);ic.SetTools(it);ic.SetNonDestructive(true);ic.SetToFillHistory(false);ic.Build();
+        if(!ic.IsDone()||ic.HasErrors())throw Error("Split interface overlap failed.");
+        ir=ic.Shape();interfaceCommon.push(...iterTopo(ir,"face"));
+        if(interfaceCommon.length!==1)throw Error("Split interface is not one shared trimmed native face.");
+        const overlap=castAndDelete(interfaceCommon.pop());
+        try{const measured=measureArea(overlap);if(!Number.isFinite(measured)||Math.abs(measured-areas[0])>Math.max(1e-6,areas[0]*1e-9))
+          throw Error("Split interface trimmed regions do not match.");}finally{overlap.delete();}
+      }finally{interfaceCommon.forEach(f=>f.delete());ir?.delete();ic?.delete();it?.delete();ia?.delete();}
+      builder=new oc.TopoDS_Builder();compound=new oc.TopoDS_Compound();builder.MakeCompound(compound);
+      for(const s of originals)builder.Add(compound,s);
+      for(const p of parts)builder.Add(compound,p.wrapped);
+      candidate=castAndDelete(compound);compound=null;validate(candidate);
+      const actual=[...iterTopo(candidate.wrapped,"solid")];
+      try{
+        if(actual.length!==bodies.length+1||originals.some(s=>actual.filter(a=>a.IsSame(s)).length!==1))
+          throw Error("Split lost an untouched sibling or has ambiguous body identity.");
+      }finally{actual.forEach(s=>s.delete());}
+      const m=read(candidate);
+      if(m.bodies.length!==bodies.length+1||!Number.isFinite(m.volume)||Math.abs(m.volume-committedVolume)>Math.max(1e-6,committedVolume*1e-9))
+        throw Error("Split model failed the native volume or body-count check.");
+      const result={s:candidate,m,splitVolumes:volumes,interfaceArea:areas[0]};candidate=null;return result;
+    }finally{candidate?.delete();compound?.delete();builder?.delete();bounds?.delete();source?.delete();originals.forEach(s=>s.delete());parts.forEach(p=>p.delete());interfaces.forEach(f=>f.delete());}
+  }
   async function run(op,d){
     if(op==="open"||op==="demo"||op==="sample"){
       if(op==="open"){
@@ -1418,6 +1517,13 @@ export async function createStepSession(wasm){
       shape?.delete();clear(past);clear(future);pastOps.length=0;futureOps.length=0;firstStep=0;historyOrigin=op;return select(s,m);
     }
     if(!shape)throw Error("Open a STEP solid first.");
+    if(op==="previewSplit"||op==="split"){
+      const {s,m,splitVolumes,interfaceArea}=splitBody(d);
+      if(op==="previewSplit"){s.delete();m.revision=null;return {model:m,splitVolumes,interfaceArea};}
+      const request={mode:"splitbody",target:"body",edges:[d.bodyKey],size:d.offset,axis:d.axis,bodyKey:d.bodyKey};
+      record(request,{size:d.offset,splitVolumes,interfaceArea},m);
+      return {...select(s,m),splitVolumes,interfaceArea};
+    }
     if(op==="history")return {revision,history:history()};
     if(op==="measure")return clearance(d);
     if(op==="bodyOverlap")return bodyOverlap(d);
@@ -1530,6 +1636,7 @@ export async function createStepSession(wasm){
       if(op==="thickness")data={revision:data.revision,origin:Array.isArray(data.origin)?[...data.origin]:null,direction:Array.isArray(data.direction)?[...data.direction]:null};
       if(op==="section"||op==="exportSection")data={...data,...(Array.isArray(data.normal)?{normal:[...data.normal]}:{})};
       if(op==="exportBody"||op==="meshBody")data={revision:data.revision,bodyKey:data.bodyKey};
+      if(op==="previewSplit"||op==="split")data={revision:data.revision,bodyKey:data.bodyKey,axis:data.axis,offset:data.offset};
       if(op==="bodyOverlap")data={revision:data.revision,keys:Array.isArray(data.keys)?[...data.keys]:null};
       if(op==="edit"||op==="preview")data={...data,edges:Array.isArray(data.edges)?[...data.edges]:[]};
       const job=queue.then(async()=>{

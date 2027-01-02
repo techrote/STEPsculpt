@@ -329,3 +329,18 @@ the pinned reference.
 ### Placed circular blind pocket
 
 `{mode:"placeddrill",target:"face",edges:[faceKey],revision,size:diameter,depth,offsetU,offsetV,bodyKey?}` selects an exclusive hole-free native rectangular planar face. Its deterministic U/V frame supplies signed millimetre offsets from the face center; diameter and depth must be positive, with a positive border on every side. The full native cylinder plus a 0.0001 mm containment witness below the requested floor must lie in the selected solid, with no sibling contact. The actual cut remains exactly the requested depth. The native complete floor disk and newly recognized flat-bottom blind rim, volume and unchanged unrelated solids are verified. Rejects breakthrough, cavities touching the floor, unsupported faces, stale scope and invalid dimensions. Presets store only diameter, depth and offsets; history retains requested/effective dimensions. This is not a print-strength or wall-thickness guarantee.
+
+### Native scoped axis split
+
+`previewSplit` and `split` accept `{revision,bodyKey,axis,offset}` with
+an exact current native body key, model-axis `"x"|"y"|"z"`, and signed
+model coordinate in mm. Each result returns `{model,splitVolumes,interfaceArea}`
+where volumes are negative/positive plane sides, respectively. Preview has
+null revision and does not alter history or export; commit is one undoable
+`splitbody` receipt (axis, coordinate, both volumes, interface area).
+Both halves must be closed connected solids with the same complete native
+trimmed interface, and retain the original material volume. The operation
+refuses unsupported nested/connected assemblies, stale or ambiguous scope,
+tangent/empty space, disconnected or mismatched halves. This creates
+touching bodies, not kerf or joints; export each separately by its new
+current body key. Other original bodies keep native identity.

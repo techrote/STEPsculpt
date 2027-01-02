@@ -31,7 +31,9 @@ must produce a validated CAD solid and a usable STEP round trip.
   centered blind drilling on rectangular, circular and equal-radius rounded-rectangle faces (implemented), absolute-depth blind bore deepening and shallowing with unchanged diameter/flat floor
   (implemented), atomic matching bolt-pattern
   bore finishing, face-local recess (rectangular, circular, rounded-rectangle and strict straight-edged convex polygon implemented), offset, outer seam
-  shadow-lines. Native validity, exact dimensions and containment; clearly
+  shadow-lines. Native model-axis split of one scoped body for separate
+  printing is implemented with explicit preview, matched interface and volume
+  closure; browser acceptance remains outstanding. Native validity, exact dimensions and containment; clearly
   reject unsupported curved/multi-body cases rather than approximating.
 - **D — Workflow.** Session finish receipts with requested/effective parameters and
   direct retained native checkpoint restoration are implemented and browser-qualified.

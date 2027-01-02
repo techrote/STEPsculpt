@@ -931,3 +931,35 @@ Shared pinned read-only dependencies reused; no additional package install.
 Next meaningful lane: section thickness or reusable guarded preset workflow,
 not another polygon recess reproduction. General concave offset, topology
 changing border and mixed curved polygons remain explicitly unsupported.
+
+## 2027-01-02 04:01 — scoped native axis split
+
+Base `7348f62210d5ac0dcaccc1bd172df3a1f3a312b6`. Real OCCT non-destructive intersections of explicitly
+selected native solid with two bounding boxes sharing the exact interior
+plane; one closed positive-volume solid each, one complete trimmed plane
+interface per half, actual native face common equal to both interface areas,
+native validity, volume closure and unchanged sibling TShape identity. No
+mesh-derived CAD, healing guesses or silent clamping. Preview only; Apply
+commits a separate splitbody history receipt, undo restores exact original.
+Model-axis only, deliberately conservative one-interface limit; no kerf,
+joints or repositioning. Both halves touch, individually scoped STEP/STL
+export is the intended printing path.
+
+Cloud Node 24.24.0, Replicad 1.2.2 / OCCT WASM 1.2.1: **113/113** native
+split checks; 30×22×8 plate with through Ø6 hole, split Z=3:
+631.7256661176918 mm² exact annular interface; 1895.1769983530755 and
+3158.628330588459 mm³ halves, 800 mm³ sibling unchanged. Native zero positive
+common volume; through-hole retained on both individual STEP reimports,
+three-body full reimport, intact separate material intervals and open bore.
+Translated negative-X cut, rotated body and 1 mm plate passed. Tangent,
+outside, stale, ambiguous/missing scope and unsupported axis refused.
+Connected fork cut Z=6 refused disconnected upper half; instead X=15
+succeeds with 66 mm² interface. Preview/export does not commit; history
+receipt array cannot be mutated through external copies; exact undo/redo.
+History direct regression 93/93 and concurrent session/STEP roundtrip
+regression passed; fixture transform ownership fixed using clone before
+Replicad's consuming transform. UI source and test syntax checked, portable
+built from this source. The system Chromium shell wrapper exists, but its
+actual /usr/lib/chromium/chromium is absent; no browser executable or
+Playwright available, no install attempt repeated. Browser acceptance test
+prepared but **not executed**. No merge/release or tracked dist overwrite.

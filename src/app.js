@@ -255,13 +255,14 @@ function historyFacts(){
   if(!h){summary.textContent="";return;}
   if(!receipt){summary.textContent=h.firstStep?"Earliest retained native checkpoint; earlier edits were retired.":"Original loaded native solid.";return;}
   const n=x=>x.toLocaleString(undefined,{maximumFractionDigits:4});
-  const sizeLabel=receipt.mode==="rectthrough"?"Opening U width":receipt.mode==="rectpocket"?"Pocket U width":["deepen","shallow"].includes(receipt.mode)?"Final blind depth":boreMode(receipt.mode)?"Diameter":["recess","pad"].includes(receipt.mode)?"Border":["drill","throughdrill","placedthroughdrill","placeddrill"].includes(receipt.mode)?"Diameter":"Size";
+  const sizeLabel=receipt.mode==="splitbody"?receipt.axis.toUpperCase()+" coordinate":receipt.mode==="rectthrough"?"Opening U width":receipt.mode==="rectpocket"?"Pocket U width":["deepen","shallow"].includes(receipt.mode)?"Final blind depth":boreMode(receipt.mode)?"Diameter":["recess","pad"].includes(receipt.mode)?"Border":["drill","throughdrill","placedthroughdrill","placeddrill"].includes(receipt.mode)?"Diameter":"Size";
   summary.textContent=[receipt.mode+" · "+receipt.count+" "+receipt.target+(receipt.count===1?"":"s"),
     sizeLabel+": "+n(receipt.requestedSize)+" mm"+(receipt.usedSize!==receipt.requestedSize?" → "+n(receipt.usedSize)+" mm used":""),
     ["rectpocket","rectthrough","placedthroughdrill","placeddrill"].includes(receipt.mode)?(["placedthroughdrill","placeddrill"].includes(receipt.mode)?"":"V length "+n(receipt.pocketHeight)+" mm; ")+"center offsets U "+n(receipt.offsetU)+", V "+n(receipt.offsetV)+" mm":"",
     receipt.usedRadius!==undefined?"Radius "+n(receipt.requestedRadius)+" mm"+(receipt.usedRadius!==receipt.requestedRadius?" → "+n(receipt.usedRadius)+" mm used":""):"",
     receipt.usedDepth!==undefined&&!["deepen","shallow"].includes(receipt.mode)?(["rectthrough","placedthroughdrill"].includes(receipt.mode)?"Thickness ":receipt.mode==="pad"?"Height ":receipt.mode==="counterseat"?"Total depth ":"Depth ")+n(receipt.usedDepth)+" mm"+(receipt.mode==="counterseat"?" (straight recess "+n(receipt.requestedDepth)+" mm)":""):"",
     receipt.angle!==undefined?"Angle "+n(receipt.angle)+"°"+(receipt.side!==undefined?" / face "+(receipt.side?"B":"A"):""):"",
+    receipt.mode==="splitbody"?"Halves "+receipt.splitVolumes.map(n).join(" / ")+" mm³; matching interface "+n(receipt.interfaceArea)+" mm²":"",
     receipt.bodyKey!==undefined?"Historical body "+receipt.bodyKey:"",
     "Volume "+n(receipt.beforeVolume)+" → "+n(receipt.afterVolume)+" mm³"].filter(Boolean).join(" · ");
 }
@@ -338,7 +339,14 @@ function ui(){
   $("section-axis").querySelector('option[value="face"]').disabled=!sectionReference();
   for(const k of ["select-edge","select-vertex","select-face"])$(k).disabled=b||sliced;
   if(sliced)for(const k of ["edge-list","all","clear","extend","body-filter","apply","preview","clearance","clearance-pin","clearance-unpin","outer-boundary","inner-boundary","patch-boundary","face-view"])$(k).disabled=true;
-  const presetBlocked=b||!!state.preview||sliced;
+  const splitScope=m&&(state.bodyKey!==null?state.bodyKey:m.bodies.length===1?m.bodies[0].key:null);
+  const pendingSplit=!!state.splitPreview;
+  for(const id of ["split-axis","split-coordinate"])$(id).disabled=b||!m||sliced||!!state.preview;
+  $("split-preview").disabled=b||!m||sliced||(!!state.preview&&!pendingSplit)||(!pendingSplit&&(splitScope===null||!$("split-coordinate").value.trim()||!Number.isFinite(Number($("split-coordinate").value))));
+  $("split-preview").textContent=pendingSplit?"Cancel split preview":"Preview split";
+  $("split-apply").disabled=b||!pendingSplit||state.splitPreview.revision!==m?.revision||state.splitPreview.bodyKey!==splitScope;
+  if(pendingSplit){$("apply").disabled=true;$("preview").disabled=true;}
+    const presetBlocked=b||!!state.preview||sliced;
   $("preset-save").disabled=presetBlocked||!m;
   $("preset-import").disabled=presetBlocked;
   for(const k of ["preset-stage","preset-export","preset-delete"])$(k).disabled=presetBlocked||!presetBank.has($("preset-list").value);
@@ -365,7 +373,7 @@ function drawModel(m){
   geometry(outline,bodyView?.lines??m.lines);geometry(hover,new Float32Array());hover.userData.key=null;
 }
 function unpreview(){
-  if(!state.preview)return;state.preview=false;drawModel(state.model);updatePalette();if(state.isolate)fit();
+  if(!state.preview)return;state.preview=false;state.splitPreview=null;$("split-facts").textContent="";drawModel(state.model);updatePalette();if(state.isolate)fit();
 }
 const inScope=e=>inBody(e,state.bodyKey);
 const collection=()=> (state.target==="vertex"?state.model?.vertices:state.target==="face"?state.model?.faces:state.model?.edges)?.filter(inScope);
@@ -520,7 +528,7 @@ async function engine(){
     state.worker.onerror=e=>{
       e.preventDefault();console.error("STEPsculpt worker:",e.message||"Worker startup failed.");for(const p of state.pending.values())p.reject(Error("The CAD worker stopped; reopen the model."));
       state.pending.clear();state.worker?.terminate();state.worker=null;
-      clearSection();clearSectionReference();clearClearance();state.measureRef=null;state.model=null;state.preview=false;state.bodyKey=null;state.isolate=false;bodyView=null;visibleFaces=[];state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
+      clearSection();clearSectionReference();clearClearance();state.measureRef=null;state.model=null;state.preview=false;state.splitPreview=null;$("split-facts").textContent="";state.bodyKey=null;state.isolate=false;bodyView=null;visibleFaces=[];state.chosen.clear();clearChainDiagnostics();updateBodySelector();$("edge-list").replaceChildren();$("filename").textContent="No solid";$("metrics").textContent="";$("drop").hidden=false;
       faceHighlight.visible=false;
       for(const o of [solid,outline,selected,hover,marker,pickedMarker])geometry(o,new Float32Array());
       ui();
@@ -647,6 +655,26 @@ $("section-export").onclick=()=>act("Writing native STEP contours…",async()=>{
     !(r.file instanceof Blob)||r.file.size===0)throw Error("Section export result is stale or invalid.");
   download(r.file,state.name.replace(/\.(step|stp)$/i,"")+"-section-curves.step");
   say("Exported native STEP contour curves only; full solid unchanged.");
+});
+for(const id of ["split-axis","split-coordinate"])$(id).oninput=()=>{if(state.splitPreview)refresh();ui();};
+$("split-preview").onclick=()=>{
+  if(state.splitPreview){refresh();say("Split preview cancelled. Committed body unchanged.");return;}
+  act("Computing native body split…",async()=>{
+    const m=state.model,bodyKey=state.bodyKey??(m.bodies.length===1?m.bodies[0].key:null);
+    if(state.preview||state.section||bodyKey===null||!$("split-coordinate").value.trim())throw Error("Choose one current body and a split coordinate.");
+    const request={revision:m.revision,bodyKey,axis:$("split-axis").value,offset:Number($("split-coordinate").value)};
+    const r=await send("previewSplit",request);
+    if(state.model!==m||r.model.revision!==null||r.model.bodies.length!==m.bodies.length+1)throw Error("Split preview is stale or invalid.");
+    drawModel(r.model);clearClearance();state.preview=true;state.splitPreview=request;updatePalette();if(state.isolate)fit();
+    for(const o of [selected,marker,pickedMarker])geometry(o,new Float32Array());faceHighlight.visible=false;
+    $("split-facts").textContent="Preview: "+r.splitVolumes.map(x=>x.toFixed(4)).join(" / ")+" mm³; matching cut-face area "+r.interfaceArea.toFixed(4)+" mm². Original material volume retained.";
+    say("Native split preview only. Apply split to commit the two solids.");
+  });
+};
+$("split-apply").onclick=()=>act("Applying native body split…",async()=>{
+  const d=state.splitPreview;if(!d||d.revision!==state.model?.revision)throw Error("Preview the current native split before applying.");
+  const r=await send("split",d);
+  display(r.model);say("Native body split applied. Select either half to export separately.");
 });
 for(const id of probeInputs)$(id).oninput=clearProbe;
 $("probe-run").onclick=()=>act("Measuring material intervals along native section normal…",async()=>{

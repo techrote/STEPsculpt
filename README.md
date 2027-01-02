@@ -115,12 +115,29 @@ Refuses unsupported curved, concave, irregular, unequal-radius, split-arc or alr
 breakthrough and hidden void intersections. Other solids stay untouched.
 This is not a general offset/shell or arbitrary pocket modeller.
 
+### Split a native body for separate printing
+
+Open **Split native body**, choose the model X, Y or Z normal and an interior
+coordinate in millimeters. For more than one solid, first choose the exact
+body under Selection scope. **Preview split** checks the native two-component
+partition and reports each volume plus the matching planar interface area.
+**Apply split** commits only that previewed operation as one undoable history
+step. Afterward choose either new body to isolate or export its own STEP/STL
+in model coordinates. The full STEP contains both original-material halves;
+do not use the full touching-body STL when you intend to print them separately.
+No kerf, clearance gap, locating features, or inferred print orientation are
+added. One connected native solid on each side and one complete coincident
+trimmed planar interface per half are required; tangent, empty, disconnected
+or ambiguous cases fail without editing the committed model. Other bodies
+remain unchanged. This mode is intentionally not a reusable finish preset.
+
 ## Build and test
 
 Run `npm ci && npm run build` with Node.js 24. Output: `dist/stepsculpt.html`.
 See [third-party notices](THIRD-PARTY.md).
 For embedding in a CAD tool, see the [DOM-free session API](API.md).
 
+- `node tests/split-body.mjs` checks true native axis-plane partition, matching trimmed annular faces, independent exports, history, sibling identity and disconnected refusal. Supply a fixture path to write the assembly for `tests/split-body-browser.cjs <playwright-core directory> <fixture> <Chromium executable>`.
 - `node tests/kernel.mjs` checks native geometry, chain tracing, angled
   hole chamfer, corner cutoff, and Flatillet.
 - `node tests/bore-match.mjs` checks native same-face bore-pattern extraction, opposite/other body/blind/different diameter exclusion, selection-only behavior and batch finishing. Set `STEP_MATCH_FILE` to create its fixture for `tests/bore-match-browser.cjs`.

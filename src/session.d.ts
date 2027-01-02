@@ -43,7 +43,8 @@ export interface Face {
   wires?: {outer: boolean; edges: number[]; complete: boolean}[];
 }
 export interface OperationReceipt {
-  step:number; mode:FinishMode; target:"edge"|"vertex"|"face"; count:number;
+  step:number; mode:FinishMode|"splitbody"; target:"edge"|"vertex"|"face"|"body"; count:number;
+  axis?:"x"|"y"|"z"; splitVolumes?:[number,number]; interfaceArea?:number;
   requestedSize:number; usedSize:number; beforeVolume:number; afterVolume:number;
   /** Historical scope key only, valid at original commit; not a reusable reference. */
   bodyKey?:number; requestedRadius?:number; usedRadius?:number; angle?:number; side?:0|1;
@@ -88,6 +89,9 @@ export interface StepSession {
   execute(command:"exportBody",data:{revision:number;bodyKey:number}):Promise<{file:Blob;revision:number;bodyKey:number;volume:number}>;
   /** Fresh current-quality tessellation of one committed native solid, preserving model coordinates. */
   execute(command:"meshBody",data:{revision:number;bodyKey:number}):Promise<{mesh:{positions:Float32Array;triangles:Uint32Array};revision:number;bodyKey:number;volume:number}>;
+  /** True native model-axis partition of exactly one current solid into two.
+   * Preview does not commit. Rejects disconnected or unmatched interfaces. */
+  execute(command:"previewSplit"|"split",data:{revision:number;bodyKey:number;axis:"x"|"y"|"z";offset:number}):Promise<{model:Model;splitVolumes:[number,number];interfaceArea:number}>;
   execute(command:"edit"|"preview", data:FinishRequest):Promise<{model:Model;usedSize:number;usedDepth?:number}>;
   execute(command:"undo"|"redo"):Promise<{model?:Model}>;
   execute(command:"history"):Promise<{revision:number;history:FinishingHistory}>;
